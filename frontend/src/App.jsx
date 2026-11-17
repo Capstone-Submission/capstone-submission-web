@@ -1,120 +1,200 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Link, Outlet, ScrollRestoration, useLocation, useOutletContext } from 'react-router-dom'
+import { categories, publishedProjects } from './projects.js'
+import ProjectVideos from './ProjectVideos.jsx'
 import './App.css'
 
-function App() {
-  const [count, setCount] = useState(0)
+const studyPrograms = [...new Set(publishedProjects.flatMap((project) => project.memberStudyPrograms))].sort()
+const periods = [...new Set(publishedProjects.map((project) => project.period))].sort().reverse()
+const initialFilters = { query: '', selectedCategories: [], studyProgram: '', period: '' }
+
+function CatalogSelect({ label, allLabel, options, value, onChange }) {
+  const id = useId()
+
+  return (
+    <div className="catalog-select">
+      <label className="field-label" htmlFor={id}>{label}</label>
+      <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
+        <option value="">{allLabel}</option>
+        {options.map((option) => <option key={option}>{option}</option>)}
+      </select>
+    </div>
+  )
+}
+
+function ProjectCard({ project }) {
+  return (
+    <article className="project-card">
+      <img className="project-image" src={project.image} alt={project.imageAlt} width="720" height="405" loading="lazy" />
+      <div className="project-content">
+        <div className="project-meta">
+          <p className="project-categories">{project.categories.join(', ')}</p>
+          <p>{project.period}</p>
+        </div>
+        <h2>{project.title}</h2>
+        <p className="project-description">{project.description}</p>
+        <dl className="project-credits">
+          <div>
+            <dt>Tim</dt>
+            <dd>{project.team}</dd>
+          </div>
+          <div>
+            <dt>Dosen pembimbing</dt>
+            <dd>{project.advisor}</dd>
+          </div>
+        </dl>
+        <ProjectVideos project={project} />
+        <Link className="project-detail-link" to={`/proyek/${project.id}`} aria-label={`Lihat detail ${project.title}`}>
+          Lihat detail <span aria-hidden="true">→</span>
+        </Link>
+      </div>
+    </article>
+  )
+}
+
+export function CatalogPage() {
+  const [filters, setFilters] = useOutletContext()
+  const { query, selectedCategories, studyProgram, period } = filters
+  const searchInput = useRef(null)
+  const normalizedQuery = query.trim().toLocaleLowerCase('id-ID')
+  const isFiltered = Boolean(normalizedQuery || selectedCategories.length || studyProgram || period)
+  const matchingProjects = publishedProjects.filter((project) =>
+    (project.title.toLocaleLowerCase('id-ID').includes(normalizedQuery)
+      || project.description.toLocaleLowerCase('id-ID').includes(normalizedQuery))
+    && (!studyProgram || project.memberStudyPrograms.includes(studyProgram))
+    && (!period || project.period === period)
+    && (!selectedCategories.length || selectedCategories.some((category) => project.categories.includes(category))),
+  )
+
+  function updateFilter(filter, value) {
+    setFilters((previous) => ({ ...previous, [filter]: value }))
+  }
+
+  function toggleCategory(category, checked) {
+    setFilters((previous) => ({
+      ...previous,
+      selectedCategories: checked
+        ? [...previous.selectedCategories, category]
+        : previous.selectedCategories.filter((value) => value !== category),
+    }))
+  }
+
+  function clearSearch() {
+    updateFilter('query', '')
+    searchInput.current?.focus()
+  }
+
+  function resetFilters() {
+    setFilters(initialFilters)
+    searchInput.current?.focus()
+  }
 
   return (
     <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
+      <h1>Katalog Proyek Capstone</h1>
+
+      <div className="catalog-toolbar">
+        <div className="catalog-search" role="search">
+          <label className="field-label" htmlFor="cari-proyek">Cari proyek</label>
+          <div className="search-field">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
+              <circle cx="10.5" cy="10.5" r="5.5" />
+              <path d="m15 15 4.5 4.5" strokeLinecap="round" />
+            </svg>
+            <input
+              ref={searchInput}
+              id="cari-proyek"
+              type="search"
+              placeholder="Cari judul atau ringkasan"
+              value={query}
+              onChange={(event) => updateFilter('query', event.target.value)}
+            />
+            {query && <button type="button" aria-label="Hapus pencarian" onClick={clearSearch}>Hapus</button>}
+          </div>
         </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
+        <CatalogSelect label="Program studi" allLabel="Semua prodi" options={studyPrograms} value={studyProgram} onChange={(value) => updateFilter('studyProgram', value)} />
+        <CatalogSelect label="Periode" allLabel="Semua periode" options={periods} value={period} onChange={(value) => updateFilter('period', value)} />
+        <fieldset className="category-filter">
+          <legend className="field-label">Kategori</legend>
+          <div className="category-options">
+            {categories.map((category) => (
+              <label key={category}>
+                <input
+                  type="checkbox"
+                  checked={selectedCategories.includes(category)}
+                  onChange={(event) => toggleCategory(category, event.target.checked)}
+                />
+                {category}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </div>
+
+      <div className="catalog-results">
+        <div className="catalog-status">
+          <p role="status" aria-atomic="true">
+            {isFiltered ? `${matchingProjects.length} dari ${publishedProjects.length} proyek` : `${publishedProjects.length} proyek`}
           </p>
+          <p className="sample-note">Data dan gambar contoh</p>
         </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+        {isFiltered && <button className="reset-filters" type="button" onClick={resetFilters}>Reset pencarian dan filter</button>}
+      </div>
 
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
+      {matchingProjects.length > 0 ? (
+        <div className="project-grid">
+          {matchingProjects.map((project) => <ProjectCard key={project.id} project={project} />)}
         </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
+      ) : (
+        <div className="empty-state">
+          <h2>Proyek tidak ditemukan</h2>
+          <p>Coba kata kunci lain atau ubah filter.</p>
         </div>
-      </section>
+      )}
+    </>
+  )
+}
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
+function App() {
+  const filters = useState(initialFilters)
+  const { pathname } = useLocation()
+  const previousPath = useRef(pathname)
+  const main = useRef(null)
+
+  useEffect(() => {
+    if (previousPath.current === pathname) return
+
+    const projectLink = pathname === '/'
+      ? [...main.current.querySelectorAll('.project-detail-link')].find((link) => link.pathname === previousPath.current)
+      : null
+    const destination = projectLink ?? main.current
+    destination.focus({ preventScroll: true })
+    previousPath.current = pathname
+  }, [pathname])
+
+  return (
+    <>
+      <a className="skip-link" href="#katalog">Lewati ke konten utama</a>
+      <header className="site-header" id="atas">
+        <div className="container masthead">
+          <img src="/president-university.jpg" width="76" height="76" alt="" />
+          <div className="masthead-name">
+            <p>President University</p>
+            <p lang="en">Faculty of Artificial Intelligence and Smart Manufacturing</p>
+          </div>
+        </div>
+      </header>
+
+      <main ref={main} className="container catalog" id="katalog" tabIndex={-1}>
+        <Outlet context={filters} />
+      </main>
+
+      <footer className="site-footer">
+        <div className="container footer-content">
+          <a href="#atas">Kembali ke atas</a>
+        </div>
+      </footer>
+      <ScrollRestoration getKey={(location) => location.pathname === '/' ? '/' : location.key} />
     </>
   )
 }
