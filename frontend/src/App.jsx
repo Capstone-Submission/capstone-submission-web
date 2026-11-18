@@ -155,11 +155,27 @@ export function CatalogPage() {
   )
 }
 
+function getStoredUser() {
+  try {
+    const raw = localStorage.getItem('auth_user')
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
 function App() {
   const filters = useState(initialFilters)
   const { pathname } = useLocation()
   const previousPath = useRef(pathname)
   const main = useRef(null)
+  const user = getStoredUser()
+
+  function handleLogout() {
+    localStorage.removeItem('auth_user')
+    localStorage.removeItem('auth_token')
+    window.location.reload()
+  }
 
   useEffect(() => {
     if (previousPath.current === pathname) return
@@ -182,6 +198,20 @@ function App() {
             <p>President University</p>
             <p lang="en">Faculty of Artificial Intelligence and Smart Manufacturing</p>
           </div>
+          <nav className="masthead-nav" aria-label="Navigasi utama">
+            {pathname === '/login' ? (
+              <Link className="masthead-action" to="/">Projects</Link>
+            ) : user ? (
+              <>
+                <span className="masthead-user">{user.name || user.identifier || user.id}</span>
+                <button className="masthead-action" type="button" onClick={handleLogout}>
+                  Log out
+                </button>
+              </>
+            ) : (
+              <Link className="masthead-action" to="/login">Log in</Link>
+            )}
+          </nav>
         </div>
       </header>
 
