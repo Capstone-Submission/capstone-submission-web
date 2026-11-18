@@ -219,11 +219,13 @@ function App() {
         <Outlet context={filters} />
       </main>
 
-      <footer className="site-footer">
-        <div className="container footer-content">
-          <a href="#atas">Kembali ke atas</a>
-        </div>
-      </footer>
+      {pathname !== '/login' && (
+        <footer className="site-footer">
+          <div className="container footer-content">
+            <a href="#atas">Kembali ke atas</a>
+          </div>
+        </footer>
+      )}
       <ScrollRestoration getKey={(location) => location.pathname === '/' ? '/' : location.key} />
     </>
   )
