@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 import './index.css'
 import App, { CatalogPage } from './App.jsx'
+import Login from './Login.jsx'
 import ProjectDetail from './ProjectDetail.jsx'
 
 const router = createBrowserRouter([
@@ -11,6 +12,7 @@ const router = createBrowserRouter([
     Component: App,
     children: [
       { index: true, Component: CatalogPage },
+      { path: 'login', Component: Login },
       { path: 'proyek/:projectId', Component: ProjectDetail },
       { path: '*', Component: ProjectDetail },
     ],
