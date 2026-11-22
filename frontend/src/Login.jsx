@@ -184,7 +184,7 @@ export default function Login() {
         </form>
 
         <p className="login-note">
-          Forgot your password? Ask the Super Admin to reset it. Student accounts are created from campus data, so there is no sign-up.
+          Forgot your password? Ask the Super Admin to reset it.
         </p>
       </div>
     </section>
