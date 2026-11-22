@@ -781,13 +781,6 @@
   cursor: not-allowed;
 }
 
-.login-note {
-  margin-top: 16px;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
 .login-info {
   margin-top: 16px;
   padding: 10px 12px;

@@ -190,10 +190,6 @@ export default function Login() {
             {isSubmitting ? 'Logging in...' : 'Log in'}
           </button>
         </form>
-
-        <p className="login-note">
-          Forgot your password? Ask the Super Admin to reset it.
-        </p>
       </div>
     </section>
   )
