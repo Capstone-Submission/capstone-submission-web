@@ -261,6 +261,15 @@
   object-fit: cover;
 }
 
+.project-image-placeholder { display: grid; place-items: center; aspect-ratio: 16 / 9; background: var(--wash); color: var(--muted); }
+.catalog-page-controls { display: flex; justify-content: center; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 24px; font-size: 14px; }
+.catalog-page-controls button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--control-line); border-radius: 4px; background: var(--paper); color: var(--blue); }
+.catalog-page-controls button:disabled { opacity: .5; cursor: not-allowed; }
+.detail-members { margin: 12px 0 0; padding-inline-start: 20px; line-height: 1.8; }
+.detail-comments { padding: 0; list-style: none; }
+.detail-comments li { padding-block: 16px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.detail-comments p { white-space: pre-wrap; }
+
 .project-content {
   display: flex;
   flex: 1;

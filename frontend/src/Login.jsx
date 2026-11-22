@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 
 function EyeIcon({ visible }) {
   return visible ? (
@@ -19,6 +19,7 @@ function EyeIcon({ visible }) {
 
 export default function Login() {
   const navigate = useNavigate()
+  const location = useLocation()
 
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
@@ -90,7 +91,10 @@ export default function Login() {
         localStorage.setItem('auth_user', JSON.stringify(data.user))
       }
 
-      navigate('/')
+      const requested = location.state?.from
+      const destination = typeof requested === 'string' && requested.startsWith('/admin/')
+        ? requested : data.user?.role === 'super_admin' ? '/admin/users' : '/'
+      navigate(destination, { replace: true })
     } catch {
       setServerError('Unable to reach the authentication server. Make sure the backend service is running.')
     } finally {

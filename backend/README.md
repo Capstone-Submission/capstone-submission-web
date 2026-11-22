@@ -1,0 +1,159 @@
+# Public and Admin API
+
+Backend Express untuk grup Public dan Admin pada Development Plan. Branch ini memakai skema `database/database.sql` dari `develop`, dengan migrasi tambahan yang tersimpan di `database/migrations`.
+
+## Menjalankan secara lokal
+
+Jalankan dari root proyek dengan Node.js 22 atau lebih baru dan Docker Desktop.
+
+```powershell
+Copy-Item .env.example .env
+docker compose up -d db
+cd backend
+npm ci
+npm run db:migrate
+npm run db:seed
+npm start
+```
+
+Jika `.env` sudah ada, isi variabel yang belum tersedia tanpa menimpa konfigurasi tim. Ubah `JWT_ACCESS_SECRET` menjadi secret lokal. Server memakai port 4000 dan membaca `.env` di root repo. Migrasi juga bisa dipakai pada database yang sudah berisi skema tim. Setiap migrasi dijalankan sekali dalam transaksi dan tidak menghapus data lama.
+
+`db:seed` adalah perintah khusus development. Seed bisa dijalankan ulang, mempertahankan password akun yang sudah dibuat, dan menambah data contoh yang belum ada. Tidak ada proses seed otomatis ketika server dimulai.
+
+## Data dummy
+
+Daftar akun, password awal, proyek, dan contoh request tersedia di [DUMMY_DATA.md](DUMMY_DATA.md).
+
+- Dua program studi, Informatika dan Sistem Informasi.
+- Empat kategori, AI, Cyber Security, IoT, dan Health Care.
+- Tiga periode akademik dan lima tahap formulir.
+- Satu Super Admin, dua staff, dan sepuluh mahasiswa.
+- Delapan proyek berawalan `[DEMO]`, terdiri atas enam proyek terbit, satu draft, dan satu dalam review.
+- Proyek kualitas udara memiliki anggota dari dua program studi untuk mencoba filter anggota.
+
+Akun `DUMMY-ADMIN` memiliki role `super_admin`. Staff memakai ID `DUMMY-STAFF-1` dan `DUMMY-STAFF-2`, mahasiswa memakai `DUMMY-STUDENT-1` sampai `DUMMY-STUDENT-10`. Password awal adalah `CapstoneDemo123!`, atau nilai `DUMMY_PASSWORD` saat akun pertama kali dibuat. Password disimpan sebagai bcrypt hash. Thumbnail merujuk ke aset frontend yang sudah ada. Tautan video tetap kosong sampai URL video tersedia.
+
+## Autentikasi Admin
+
+Semua `/api/admin/*` membutuhkan header `Authorization: Bearer <access_token>`. Token memakai HS256 dan `JWT_ACCESS_SECRET`. Identitas diambil dari claim `sub`, dengan `userId` dan `id` didukung untuk integrasi modul Auth. Database harus berisi akun aktif dengan role `super_admin`. Claim role pada token tidak dipakai sebagai dasar izin.
+
+Endpoint `POST /api/auth/login` menerima `{ "identifier": "DUMMY-ADMIN", "password": "CapstoneDemo123!" }` dan mengembalikan `accessToken`, `expiresIn` dalam detik, dan `user`. Form login frontend dapat memakai respons ini. Akun dinonaktifkan, password yang salah, dan identifier yang tidak dikenal menghasilkan 401. Endpoint membatasi percobaan login gagal sampai 20 per IP dalam 15 menit.
+
+Untuk mencoba grup Admin melalui terminal, token pendek juga bisa dibuat langsung dari akun dummy.
+
+```powershell
+cd backend
+$token = node scripts/dev-token.js
+Invoke-RestMethod http://localhost:4000/api/admin/users -Headers @{Authorization="Bearer $token"}
+```
+
+`dev:token` berlaku 15 menit, hanya menerima akun berawalan `DUMMY-`, dan tidak tersedia ketika `NODE_ENV=production`. Perintah ini adalah utilitas development di terminal. Endpoint refresh dan logout masih menjadi integrasi modul Auth tim. Reset password menghapus refresh token milik pengguna. Access token yang sudah terbit tetap berlaku sampai kedaluwarsa.
+
+## Format respons
+
+Satu record atau konfigurasi dikembalikan dalam `{ "data": ... }`. Hasil list berhalaman juga menyertakan `pagination` dengan `page`, `limit`, `total`, dan `pages`. Default 20 record per halaman dan maksimum 100. ID database dikirim sebagai string agar BIGINT tidak kehilangan presisi.
+
+Error memakai HTTP status dan `{ "message": "...", "error": { "code": "...", "message": "...", "details": [...] } }`. Status umum adalah 400 untuk input tidak valid, 401 untuk token tidak valid, 403 untuk role yang tidak diizinkan, 404 untuk record yang tidak tersedia, dan 409 untuk data duplikat atau relasi yang masih dipakai.
+
+## Endpoint Public
+
+| Method | Path | Fungsi |
+| --- | --- | --- |
+| GET | `/api/public/projects` | Katalog proyek yang `is_published = true` |
+| GET | `/api/public/projects/:id` | Detail satu proyek terbit |
+| GET | `/api/public/categories` | Kategori aktif |
+| GET | `/api/public/study-programs` | Daftar program studi |
+| GET | `/api/public/periods` | Daftar periode untuk filter katalog |
+| GET | `/api/public/projects/:id/comments` | Komentar yang terlihat pada proyek terbit, dengan pagination |
+
+Parameter katalog dapat digabungkan.
+
+| Parameter | Contoh | Perilaku |
+| --- | --- | --- |
+| `keyword` | `sensor` | Pencarian judul dan overview, tanpa membedakan huruf besar dan kecil |
+| `study_program_id` | `1` | Cocok jika salah satu anggota memiliki program studi ini |
+| `category_id` | `1` | Satu kategori |
+| `category_ids` | `1,3` | Satu atau lebih kategori, cocok dengan salah satunya |
+| `period_id` | `1` | Satu periode akademik |
+| `page`, `limit` | `1`, `20` | Pagination |
+
+`category_ids` juga menerima parameter berulang seperti `category_ids=1&category_ids=3`. Wildcard `%` dan `_` pada keyword diperlakukan sebagai teks biasa. Katalog berurutan dari proyek terbaru. Setiap proyek hanya muncul sekali walau cocok dengan beberapa anggota atau kategori.
+
+Respons proyek berisi `id`, `title`, `overview`, `team_name`, `thumbnail_url`, `youtube_url`, `form4_video_url`, `created_at`, `period`, `advisor`, `categories`, dan `members`. Anggota berisi nama, penanda ketua, dan program studi. Student/staff ID, email, password, isi tahap formulir, dan file dokumen tidak masuk ke respons Public. Proyek yang tidak terbit mengembalikan 404, termasuk ketika ID dibuka langsung.
+
+## Endpoint Admin
+
+| Method | Path | Body atau parameter |
+| --- | --- | --- |
+| GET | `/api/admin/users` | `page`, `limit`, `keyword`, `role`, `is_active` opsional |
+| GET | `/api/admin/session` | Validasi sesi dan identitas Super Admin |
+| GET | `/api/admin/lookups` | Staff aktif untuk pilihan advisor |
+| POST | `/api/admin/users` | `student_staff_id`, `name`, `role`, `password`, `study_program_id`, `email` opsional |
+| PATCH | `/api/admin/users/:id` | `name`, `role`, `study_program_id`, `email`, `is_active` |
+| POST | `/api/admin/users/import` | `{ "students": [...] }`, `{ "csv": "..." }`, atau raw `text/csv` |
+| POST | `/api/admin/users/sync` | Mengambil data dari `CAMPUS_API_URL` yang dikonfigurasi server |
+| POST | `/api/admin/users/:id/reset-password` | `{ "new_password": "..." }` |
+| PATCH | `/api/admin/projects/:id/advisor` | `{ "advisor_id": "..." }`, harus staff aktif |
+| GET | `/api/admin/projects` | Daftar seluruh proyek dengan filter `keyword`, `status`, `page`, `limit` |
+| PATCH | `/api/admin/projects/:id/status` | Override status, dengan `status` dan `reason` |
+| POST | `/api/admin/projects/:id/unpublish` | Batalkan publikasi, dengan `reason` |
+| GET | `/api/admin/projects/:id/history` | Riwayat administrasi status dan advisor |
+| GET | `/api/admin/comments` | Daftar komentar, filter `is_hidden`, pagination |
+| PATCH | `/api/admin/comments/:id` | Ubah visibilitas dengan `{ "is_hidden": true }` |
+| GET, POST | `/api/admin/categories` | POST menerima `name`, `is_active` opsional |
+| GET, PATCH, PUT, DELETE | `/api/admin/categories/:id` | DELETE menonaktifkan kategori dan mempertahankan relasi proyek |
+| GET, POST | `/api/admin/study-programs` | POST menerima `name` |
+| GET, PATCH, PUT, DELETE | `/api/admin/study-programs/:id` | Penghapusan yang masih direferensikan menghasilkan 409 |
+| GET, POST | `/api/admin/periods` | POST menerima `academic_year`, `semester` |
+| GET, PATCH, PUT, DELETE | `/api/admin/periods/:id` | `academic_year` seperti `2026/2027`, semester 1 atau 2 |
+| GET, PATCH | `/api/admin/settings` | Batas total proyek dan tipe/batas setiap dokumen |
+| GET | `/api/admin/audit-logs` | `page`, `limit`, `user_id`, `action` opsional |
+
+Role yang diterima adalah `student`, `staff`, dan `super_admin`. Akun student membutuhkan `study_program_id`. Password minimal delapan karakter dan maksimal 72 byte UTF-8 karena batas bcrypt. PATCH membutuhkan setidaknya satu field. Field yang tidak dikenal ditolak. Semua mutasi Admin menulis audit dalam transaksi yang sama dengan perubahan data.
+
+## Panel Super Admin
+
+Buka `http://localhost:5173/admin/users`, kemudian login dengan akun Super Admin. Login Super Admin mengarah ke panel. Pengunjung tanpa token diarahkan ke login. Akses staff dan mahasiswa ditolak oleh server.
+
+Menu panel mencakup Pengguna, Proyek, Kategori, Program studi, Periode, Batas file, Komentar, dan Audit log. Impor mahasiswa dan sinkronisasi kampus tersedia dari halaman Pengguna. Semua halaman memakai API dan PostgreSQL. Katalog publik juga membaca API sehingga perubahan master data dan publikasi tampil pada kunjungan berikutnya.
+
+Perubahan role staff yang masih menjadi advisor ditolak sampai proyeknya dialihkan. Sistem juga mempertahankan setidaknya satu Super Admin aktif. Override status membutuhkan alasan. Status `approved` otomatis menjadi `published` dan mengaktifkan publikasi. Unpublish menyimpan status `approved` dengan `is_published = false`. Riwayat tahap terakhir dan audit diperbarui dalam transaksi yang sama. Komentar yang disembunyikan tidak dikembalikan oleh endpoint komentar publik.
+
+### Import dan campus sync
+
+Contoh CSV berikut memakai ID program studi yang tersedia di database.
+
+```csv
+student_staff_id,name,study_program_id,email,password
+STUDENT-2026-001,Demo Mahasiswa Baru,1,demo@example.invalid,CapstoneDemo123!
+STUDENT-2026-002,"Demo Mahasiswa, Dua",2,,
+```
+
+Respons import dan sync berisi `{ "data": { "created": 2, "updated": 0 } }`. Maksimal 1000 mahasiswa per batch. Semua baris divalidasi sebelum transaksi. Kesalahan satu baris membatalkan seluruh batch. Identifier yang sama memperbarui nama, program studi, dan email mahasiswa, sambil mempertahankan password, status aktif, dan role. Identifier milik staff atau admin menghasilkan 409. Duplikat identifier di dalam satu batch ditolak.
+
+Mahasiswa baru tanpa password mendapat `password_hash = null`, untuk ditangani alur first login oleh modul Auth. Import hanya menerima mahasiswa sehingga CSV tidak dapat menaikkan role. Program studi yang tidak dikenal harus ditambahkan melalui master data terlebih dahulu.
+
+Campus API belum memiliki kontrak yang disertakan dalam dokumen. Adapter awal mengharapkan JSON `{ "students": [...] }` dengan field yang sama seperti CSV, menggunakan `study_program_id` lokal. Kontrak ini perlu dicocokkan saat endpoint kampus tersedia. `CAMPUS_API_TOKEN` opsional dikirim sebagai Bearer token. Endpoint sync memakai timeout 15 detik dan mengembalikan 503 jika URL belum dikonfigurasi, atau 502 jika upstream gagal. Tidak ada data yang tersimpan pada kegagalan upstream.
+
+### Pengaturan file
+
+```json
+{
+  "total_project_mb": 300,
+  "document_limits": {
+    "group_report": { "extensions": ["pdf"], "max_mb": 40 }
+  }
+}
+```
+
+PATCH menggabungkan pengaturan yang dikirim dengan nilai sebelumnya. Setiap entry dokumen yang diubah memerlukan `extensions` dan `max_mb`. Daftar tipe dokumen dan nilai awal mengikuti sepuluh dokumen dalam BRD. Modul upload tim dapat membaca `system_settings.value` untuk menerapkan batas terbaru pada setiap upload. Pengubahan settings tersedia tanpa restart server.
+
+## Pengujian
+
+```powershell
+cd backend
+$env:TEST_DATABASE_URL = 'postgres://capstone:capstone@localhost:5432/capstone'
+npm test
+```
+
+Tes memakai PostgreSQL asli dengan schema terpisah yang dibuat dan dihapus oleh suite. Tes mencakup pembatasan Public, filter gabungan, otorisasi Admin, CRUD, impor atomik dan retry, sync, reset password, penetapan advisor, settings, dan audit. Tidak ada seed atau migrasi yang dijalankan pada schema aplikasi oleh suite. Endpoint `/api/health` mengecek koneksi database.

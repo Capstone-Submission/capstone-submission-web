@@ -1,0 +1,42 @@
+import express from 'express'
+import cors from 'cors'
+import helmet from 'helmet'
+import { rateLimit } from 'express-rate-limit'
+import { publicRouter } from './public.js'
+import { adminRouter } from './admin.js'
+import { loginRouter } from './auth.js'
+import { HttpError, errorHandler } from './errors.js'
+
+export function createApp({ pool, config, campusFetch = fetch }) {
+  const app = express()
+  app.disable('x-powered-by')
+  app.use(helmet())
+  app.use(cors({ origin: config.corsOrigin, credentials: true }))
+  app.use(
+    '/api',
+    rateLimit({
+      windowMs: 60000,
+      limit: 300,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+    }),
+  )
+  app.use(express.json({ limit: '2mb' }))
+  app.use(express.text({ type: 'text/csv', limit: '2mb' }))
+  app.get('/api/health', async (request, response) => {
+    await pool.query('SELECT 1')
+    response.json({ data: { status: 'ok' } })
+  })
+  app.use('/api/auth', loginRouter(pool, config.jwtSecret))
+  app.use('/api/public', publicRouter(pool))
+  app.use('/api/admin', adminRouter({ pool, config, campusFetch }))
+  app.use(() => {
+    throw new HttpError(
+      404,
+      'NOT_FOUND',
+      'The requested endpoint was not found.',
+    )
+  })
+  app.use(errorHandler)
+  return app
+}
