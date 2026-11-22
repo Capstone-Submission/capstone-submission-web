@@ -6,8 +6,8 @@ function publicVideoUrl(value) {
 }
 
 export default function ProjectVideos({ project }) {
-  const youtubeUrl = publicVideoUrl(project.youtubeUrl)
-  const form4VideoUrl = publicVideoUrl(project.form4VideoUrl)
+  const youtubeUrl = publicVideoUrl(project.youtube_url ?? project.youtubeUrl)
+  const form4VideoUrl = publicVideoUrl(project.form4_video_url ?? project.form4VideoUrl)
 
   if (!youtubeUrl && !form4VideoUrl) return null
 
