@@ -8,9 +8,16 @@ import {
   requireRow,
 } from './validation.js'
 
-const categoryIds = z.preprocess(
-  (value) => (typeof value === 'string' ? value.split(',') : value),
-  z.array(idSchema).min(1).max(100),
+const categoryIds = z.preprocess((value) => {
+  if (typeof value === 'string') return value.split(',')
+  if (Array.isArray(value))
+    return value.flatMap((item) => String(item).split(','))
+  return value
+}, z.array(idSchema).min(1).max(100))
+
+const releaseYearFilter = z.preprocess(
+  (value) => (value === '' ? NaN : value),
+  z.coerce.number().int().min(1900).max(2100),
 )
 
 const catalogQuery = z.strictObject({
@@ -18,13 +25,18 @@ const catalogQuery = z.strictObject({
   keyword: z.string().trim().max(255).optional(),
   study_program_id: idSchema.optional(),
   period_id: idSchema.optional(),
+  year: releaseYearFilter.optional(),
   category_id: idSchema.optional(),
   category_ids: categoryIds.optional(),
 })
 
+const releaseYearExpr =
+  '(SUBSTRING(pe.academic_year, 1, 4)::int + CASE WHEN pe.semester = 2 THEN 1 ELSE 0 END)'
+
 const publicProjectColumns = `p.id, p.title, p.overview, p.team_name, p.thumbnail_url,
   p.youtube_url, p.form4_video_url, p.created_at,
-  jsonb_build_object('id', pe.id::text, 'academic_year', pe.academic_year, 'semester', pe.semester) AS period,
+  ${releaseYearExpr} AS release_year,
+  jsonb_build_object('id', pe.id::text, 'academic_year', pe.academic_year, 'semester', pe.semester, 'release_year', ${releaseYearExpr}) AS period,
   CASE WHEN a.id IS NOT NULL THEN jsonb_build_object('id', a.id::text, 'name', a.name) END AS advisor,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('id', c.id::text, 'name', c.name) ORDER BY c.name)
     FROM project_categories pc JOIN categories c ON c.id = pc.category_id
@@ -88,6 +100,9 @@ export function publicRouter(pool) {
     }
     if (input.period_id)
       conditions.push(`p.period_id = ${add(input.period_id)}`)
+    if (input.year) {
+      conditions.push(`${releaseYearExpr} = ${add(input.year)}`)
+    }
     const selected = [
       ...(input.category_ids || []),
       ...(input.category_id ? [input.category_id] : []),
@@ -138,7 +153,9 @@ export function publicRouter(pool) {
 
   router.get('/periods', async (request, response) => {
     const { rows } = await pool.query(
-      'SELECT id, academic_year, semester FROM periods ORDER BY academic_year DESC, semester DESC, id DESC',
+      `SELECT id, academic_year, semester,
+        (SUBSTRING(academic_year, 1, 4)::int + CASE WHEN semester = 2 THEN 1 ELSE 0 END) AS release_year
+      FROM periods ORDER BY academic_year DESC, semester DESC, id DESC`,
     )
     response.json({ data: rows })
   })

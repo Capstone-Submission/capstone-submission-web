@@ -204,6 +204,127 @@ test('login rejects wrong passwords, unknown or inactive accounts and incomplete
   }
 })
 
+test('auth refresh rotates refresh tokens and logout revokes the session', async () => {
+  const login = await request(
+    'POST',
+    '/auth/login',
+    { identifier: 'DUMMY-STUDENT-2', password: 'CapstoneDemo123!' },
+    null,
+  )
+  assert.equal(login.status, 200)
+  assert.ok(login.body.refreshToken)
+
+  const refreshed = await request(
+    'POST',
+    '/auth/refresh',
+    { refreshToken: login.body.refreshToken },
+    null,
+  )
+  assert.equal(refreshed.status, 200)
+  assert.ok(refreshed.body.accessToken)
+  assert.ok(refreshed.body.refreshToken)
+  assert.notEqual(refreshed.body.refreshToken, login.body.refreshToken)
+
+  // Old refresh token was rotated and can no longer be used
+  assert.equal(
+    (
+      await request(
+        'POST',
+        '/auth/refresh',
+        { refreshToken: login.body.refreshToken },
+        null,
+      )
+    ).status,
+    401,
+  )
+
+  const logout = await request(
+    'POST',
+    '/auth/logout',
+    { refreshToken: refreshed.body.refreshToken },
+    refreshed.body.accessToken,
+  )
+  assert.equal(logout.status, 200)
+
+  // Revoked refresh token cannot be used after logout
+  assert.equal(
+    (
+      await request(
+        'POST',
+        '/auth/refresh',
+        { refreshToken: refreshed.body.refreshToken },
+        null,
+      )
+    ).status,
+    401,
+  )
+})
+
+test('auth change-password requires auth, verifies current password, and revokes refresh tokens', async () => {
+  assert.equal(
+    (
+      await request(
+        'POST',
+        '/auth/change-password',
+        { current_password: 'CapstoneDemo123!', new_password: 'NewStudentPass123!' },
+        null,
+      )
+    ).status,
+    401,
+  )
+
+  const login = await request(
+    'POST',
+    '/auth/login',
+    { identifier: 'DUMMY-STUDENT-3', password: 'CapstoneDemo123!' },
+    null,
+  )
+  assert.equal(
+    (
+      await request(
+        'POST',
+        '/auth/change-password',
+        { current_password: 'wrong-password', new_password: 'NewStudentPass123!' },
+        login.body.accessToken,
+      )
+    ).status,
+    400,
+  )
+
+  const changed = await request(
+    'POST',
+    '/auth/change-password',
+    { current_password: 'CapstoneDemo123!', new_password: 'NewStudentPass123!' },
+    login.body.accessToken,
+  )
+  assert.equal(changed.status, 200)
+
+  // Refresh token issued before password change is revoked
+  assert.equal(
+    (
+      await request(
+        'POST',
+        '/auth/refresh',
+        { refreshToken: login.body.refreshToken },
+        null,
+      )
+    ).status,
+    401,
+  )
+
+  assert.equal(
+    (
+      await request(
+        'POST',
+        '/auth/login',
+        { identifier: 'DUMMY-STUDENT-3', password: 'NewStudentPass123!' },
+        null,
+      )
+    ).status,
+    200,
+  )
+})
+
 test('public list and detail expose only published public metadata', async () => {
   const list = await request('GET', '/public/projects', undefined, null)
   assert.equal(list.status, 200)
@@ -258,6 +379,9 @@ test('public filtering uses category OR, any member study program, period and ke
     `/public/projects?period_id=${samples.periods[0]}&keyword=surya`,
   )
   assert.equal(period.body.data.length, 1)
+  const year = await request('GET', '/public/projects?year=2025')
+  assert.equal(year.body.data.length, 2)
+  assert.equal(year.body.data[0].release_year, 2025)
   const repeated = await request(
     'GET',
     `/public/projects?category_ids=${samples.categories.AI}&category_ids=${samples.categories.IoT}`,
@@ -288,6 +412,8 @@ test('pagination, malformed queries and direct IDs have predictable errors', asy
     'category_ids=',
     'study_program_id=abc',
     'period_id=-1',
+    'year=abc',
+    'year=',
     'unknown=field',
   ]) {
     assert.equal(

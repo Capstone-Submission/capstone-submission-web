@@ -1,10 +1,11 @@
 import express from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
+import cookieParser from 'cookie-parser'
 import { rateLimit } from 'express-rate-limit'
 import { publicRouter } from './public.js'
 import { adminRouter } from './admin.js'
-import { loginRouter } from './auth.js'
+import { authRouter } from './auth.js'
 import { HttpError, errorHandler } from './errors.js'
 
 export function createApp({ pool, config, campusFetch = fetch }) {
@@ -21,13 +22,14 @@ export function createApp({ pool, config, campusFetch = fetch }) {
       legacyHeaders: false,
     }),
   )
+  app.use(cookieParser())
   app.use(express.json({ limit: '2mb' }))
   app.use(express.text({ type: 'text/csv', limit: '2mb' }))
   app.get('/api/health', async (request, response) => {
     await pool.query('SELECT 1')
     response.json({ data: { status: 'ok' } })
   })
-  app.use('/api/auth', loginRouter(pool, config.jwtSecret))
+  app.use('/api/auth', authRouter(pool, config.jwtSecret))
   app.use('/api/public', publicRouter(pool))
   app.use('/api/admin', adminRouter({ pool, config, campusFetch }))
   app.use(() => {
