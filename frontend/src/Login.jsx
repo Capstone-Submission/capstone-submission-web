@@ -27,6 +27,8 @@ export default function Login() {
   const [fieldErrors, setFieldErrors] = useState({})
   const [serverError, setServerError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const noticeMessage =
+    typeof location.state?.notice === 'string' ? location.state.notice : ''
 
   useEffect(() => {
     const previousTitle = document.title
@@ -107,6 +109,12 @@ export default function Login() {
       <div className="login-card">
         <h1 className="login-title" id="login-heading">Log in</h1>
         <p className="login-subtitle">Use your student or staff ID to continue.</p>
+
+        {noticeMessage && !serverError && (
+          <div className="login-info" role="status">
+            {noticeMessage}
+          </div>
+        )}
 
         {serverError && (
           <div className="login-alert" role="alert">

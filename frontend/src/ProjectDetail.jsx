@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import useApiResource from './useApiResource.js'
 import ProjectVideos from './ProjectVideos.jsx'
+import { getReleaseYear } from './projectYear.js'
 import { Notice } from './admin/components.jsx'
 
 export default function ProjectDetail() {
@@ -39,13 +40,18 @@ export default function ProjectDetail() {
         <>
           <h1>{project.title}</h1>
           <div className="detail-meta">
-            <p className="project-categories">
-              {project.categories.map((category) => category.name).join(', ')}
-            </p>
-            <p>
-              {project.period.academic_year}{' '}
-              {project.period.semester === 1 ? 'Ganjil' : 'Genap'}
-            </p>
+            {project.categories.length > 0 && (
+              <ul className="project-categories" aria-label="Kategori proyek">
+                {project.categories.map((category) => (
+                  <li key={category.id} className="project-category-card">
+                    {category.name}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {getReleaseYear(project) && (
+              <p className="project-year">{getReleaseYear(project)}</p>
+            )}
           </div>
           <div className="detail-layout">
             <figure className="detail-image">
