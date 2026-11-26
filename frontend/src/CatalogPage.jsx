@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useLocation, useOutletContext } from 'react-router-dom'
 import useApiResource from './useApiResource.js'
 import ProjectVideos from './ProjectVideos.jsx'
+import { getReleaseYear } from './projectYear.js'
 import { Notice, ResourceState } from './admin/components.jsx'
 
 function CatalogSelect({ label, allLabel, options, value, onChange }) {
@@ -27,7 +28,122 @@ function CatalogSelect({ label, allLabel, options, value, onChange }) {
   )
 }
 
+function CategoryDropdown({ categories, selected, loading, onToggle, onClear }) {
+  const [open, setOpen] = useState(false)
+  const containerRef = useRef(null)
+  const triggerRef = useRef(null)
+  const labelId = useId()
+  const panelId = useId()
+
+  useEffect(() => {
+    if (!open) return undefined
+
+    function handlePointerDown(event) {
+      if (!containerRef.current?.contains(event.target)) {
+        setOpen(false)
+      }
+    }
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open])
+
+  const selectedNames = categories
+    .filter((category) => selected.includes(String(category.id)))
+    .map((category) => category.name)
+
+  const summary =
+    selectedNames.length === 0
+      ? 'Semua kategori'
+      : selectedNames.length <= 2
+        ? selectedNames.join(', ')
+        : `${selectedNames.length} kategori dipilih`
+
+  return (
+    <div className="category-dropdown" ref={containerRef}>
+      <span className="field-label" id={labelId}>
+        Kategori
+      </span>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="category-dropdown-trigger"
+        aria-expanded={open}
+        aria-controls={panelId}
+        aria-labelledby={labelId}
+        onClick={() => setOpen((previous) => !previous)}
+      >
+        <span className="category-dropdown-summary">{summary}</span>
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          className={open ? 'is-open' : ''}
+        >
+          <path d="M5 7.5 10 12.5 15 7.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+
+      {open && (
+        <div
+          id={panelId}
+          className="category-dropdown-panel"
+          role="group"
+          aria-labelledby={labelId}
+        >
+          <div className="category-dropdown-header">
+            <span>Pilih kategori</span>
+            {selected.length > 0 && (
+              <button
+                type="button"
+                className="category-dropdown-clear"
+                onClick={onClear}
+              >
+                Hapus pilihan
+              </button>
+            )}
+          </div>
+          <div className="category-dropdown-list">
+            {loading && categories.length === 0 && (
+              <p className="category-dropdown-empty">Memuat kategori…</p>
+            )}
+            {!loading && categories.length === 0 && (
+              <p className="category-dropdown-empty">Belum ada kategori.</p>
+            )}
+            {categories.map((category) => {
+              const id = String(category.id)
+              return (
+                <label key={id} className="category-dropdown-option">
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(id)}
+                    onChange={(event) => onToggle(id, event.target.checked)}
+                  />
+                  <span>{category.name}</span>
+                </label>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function ProjectCard({ project, onOpen }) {
+  const releaseYear = getReleaseYear(project)
   return (
     <article className="project-card">
       {project.thumbnail_url ? (
@@ -44,15 +160,18 @@ function ProjectCard({ project, onOpen }) {
       )}
       <div className="project-content">
         <div className="project-meta">
-          <p className="project-categories">
-            {project.categories.map((category) => category.name).join(', ')}
-          </p>
-          <p>
-            {project.period.academic_year}{' '}
-            {project.period.semester === 1 ? 'Ganjil' : 'Genap'}
-          </p>
+          {releaseYear && <p className="project-year">{releaseYear}</p>}
         </div>
         <h2>{project.title}</h2>
+        {project.categories.length > 0 && (
+          <ul className="project-categories" aria-label="Kategori proyek">
+            {project.categories.map((category) => (
+              <li key={category.id} className="project-category-card">
+                {category.name}
+              </li>
+            ))}
+          </ul>
+        )}
         <p className="project-description">{project.overview}</p>
         <dl className="project-credits">
           <div>
@@ -83,21 +202,33 @@ function ProjectCard({ project, onOpen }) {
 
 export default function CatalogPage() {
   const [filters, setFilters] = useOutletContext()
-  const { query, selectedCategories, studyProgram, period, page } = filters
+  const { query, selectedCategories, studyProgram, year, page } = filters
   const categories = useApiResource('/public/categories')
   const programs = useApiResource('/public/study-programs')
   const periods = useApiResource('/public/periods')
+
+  const releaseYears = [
+    ...new Set(
+      (periods.payload?.data || [])
+        .map((period) => getReleaseYear(period))
+        .filter(Boolean),
+    ),
+  ]
+    .sort((a, b) => b - a)
+    .map((value) => ({ id: String(value), name: String(value) }))
+
   const params = new URLSearchParams({ page: String(page), limit: '12' })
   if (query.trim()) params.set('keyword', query.trim())
   if (selectedCategories.length)
     params.set('category_ids', selectedCategories.join(','))
   if (studyProgram) params.set('study_program_id', studyProgram)
-  if (period) params.set('period_id', period)
+  if (year) params.set('year', year)
   const result = useApiResource(`/public/projects?${params}`)
   const searchInput = useRef(null)
   const grid = useRef(null)
   const location = useLocation()
   const restoredNavigation = useRef(null)
+
   useEffect(() => {
     if (!result.payload || restoredNavigation.current === location.key) return
     if (filters.returnProject && grid.current) {
@@ -118,20 +249,42 @@ export default function CatalogPage() {
     filters.returnProject,
     filters.returnScroll,
   ])
+
   const isFiltered = Boolean(
-    query || selectedCategories.length || studyProgram || period,
+    query.trim() || selectedCategories.length || studyProgram || year,
   )
 
   function updateFilter(name, value) {
-    setFilters((previous) => ({ ...previous, [name]: value, page: 1 }))
+    setFilters((previous) => ({
+      ...previous,
+      [name]: value,
+      page: 1,
+      returnProject: null,
+      returnScroll: 0,
+    }))
   }
+
+  function toggleCategory(categoryId, checked) {
+    setFilters((previous) => ({
+      ...previous,
+      page: 1,
+      returnProject: null,
+      returnScroll: 0,
+      selectedCategories: checked
+        ? [...previous.selectedCategories, categoryId]
+        : previous.selectedCategories.filter((id) => id !== categoryId),
+    }))
+  }
+
   function reset() {
     setFilters({
       query: '',
       selectedCategories: [],
       studyProgram: '',
-      period: '',
+      year: '',
       page: 1,
+      returnProject: null,
+      returnScroll: 0,
     })
     searchInput.current?.focus()
   }
@@ -184,41 +337,20 @@ export default function CatalogPage() {
           value={studyProgram}
           onChange={(value) => updateFilter('studyProgram', value)}
         />
-        <CatalogSelect
-          label="Periode"
-          allLabel="Semua periode"
-          options={(periods.payload?.data || []).map((value) => ({
-            id: value.id,
-            name: `${value.academic_year} ${value.semester === 1 ? 'Ganjil' : 'Genap'}`,
-          }))}
-          value={period}
-          onChange={(value) => updateFilter('period', value)}
+        <CategoryDropdown
+          categories={categories.payload?.data || []}
+          selected={selectedCategories}
+          loading={categories.loading}
+          onToggle={toggleCategory}
+          onClear={() => updateFilter('selectedCategories', [])}
         />
-        <fieldset className="category-filter">
-          <legend className="field-label">Kategori</legend>
-          <div className="category-options">
-            {categories.payload?.data.map((category) => (
-              <label key={category.id}>
-                <input
-                  type="checkbox"
-                  checked={selectedCategories.includes(category.id)}
-                  onChange={(event) =>
-                    setFilters((previous) => ({
-                      ...previous,
-                      page: 1,
-                      selectedCategories: event.target.checked
-                        ? [...previous.selectedCategories, category.id]
-                        : previous.selectedCategories.filter(
-                            (id) => id !== category.id,
-                          ),
-                    }))
-                  }
-                />
-                {category.name}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <CatalogSelect
+          label="Tahun"
+          allLabel="Semua tahun"
+          options={releaseYears}
+          value={year}
+          onChange={(value) => updateFilter('year', value)}
+        />
       </div>
       <Notice
         error={categories.error || programs.error || periods.error}
@@ -272,7 +404,12 @@ export default function CatalogPage() {
             type="button"
             disabled={page === 1}
             onClick={() =>
-              setFilters((previous) => ({ ...previous, page: page - 1 }))
+              setFilters((previous) => ({
+                ...previous,
+                page: page - 1,
+                returnProject: null,
+                returnScroll: 0,
+              }))
             }
           >
             Sebelumnya
@@ -284,7 +421,12 @@ export default function CatalogPage() {
             type="button"
             disabled={page >= result.payload.pagination.pages}
             onClick={() =>
-              setFilters((previous) => ({ ...previous, page: page + 1 }))
+              setFilters((previous) => ({
+                ...previous,
+                page: page + 1,
+                returnProject: null,
+                returnScroll: 0,
+              }))
             }
           >
             Berikutnya

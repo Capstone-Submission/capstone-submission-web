@@ -439,8 +439,32 @@
   color: var(--muted);
   font-size: 14px;
 }
+.admin-total-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.admin-total-value {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.admin-format-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.admin-format-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.admin-format-fieldset legend {
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
 .admin-limits-table {
-  min-width: 720px;
+  min-width: 620px;
 }
 .admin-limits-table .admin-unit-input {
   max-width: 120px;
