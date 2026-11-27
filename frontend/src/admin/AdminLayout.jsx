@@ -5,11 +5,14 @@ import './admin.css'
 
 const sections = [
   ['users', 'Pengguna'],
+  ['groups', 'Grup'],
   ['projects', 'Proyek'],
+  ['form-stages', 'Form Deadlines'],
   ['categories', 'Kategori'],
   ['study-programs', 'Program studi'],
   ['periods', 'Periode'],
   ['settings', 'Batas file'],
+  ['peer-reviews', 'Peer Review'],
   ['comments', 'Komentar'],
   ['audit-logs', 'Audit log'],
 ]

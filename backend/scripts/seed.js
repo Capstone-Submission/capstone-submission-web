@@ -181,17 +181,34 @@ export async function seed(pool, password = 'CapstoneDemo123!') {
       users[account.identifier] = rows[0].id
     }
 
+    const stageDefaults = [
+      { no: 1, name: 'Form 1 — Proposal', offsetDays: 14 },
+      { no: 2, name: 'Form 2 — Progress & SRS', offsetDays: -3 },
+      { no: 3, name: 'Form 3 — Implementation', offsetDays: 21 },
+      { no: 4, name: 'Form 4 — Testing & Video', offsetDays: 28 },
+      { no: 5, name: 'Form 5 — Final Documents', offsetDays: 35 },
+    ]
     const stages = []
-    for (let n = 1; n <= 5; n += 1) {
+    for (const stage of stageDefaults) {
       let result = await client.query(
         'SELECT id FROM form_stages WHERE stage_no = $1 ORDER BY id LIMIT 1',
-        [n],
+        [stage.no],
       )
-      if (!result.rows[0])
+      const deadline = new Date(Date.now() + stage.offsetDays * 86400000)
+      if (!result.rows[0]) {
         result = await client.query(
-          'INSERT INTO form_stages (stage_no, name) VALUES ($1, $2) RETURNING id',
-          [n, `Form ${n}`],
+          'INSERT INTO form_stages (stage_no, name, default_deadline, is_active) VALUES ($1, $2, $3, TRUE) RETURNING id',
+          [stage.no, stage.name, deadline],
         )
+      } else {
+        await client.query(
+          `UPDATE form_stages
+          SET default_deadline = COALESCE(default_deadline, $1),
+              name = CASE WHEN name = $2 THEN $3 ELSE name END
+          WHERE id = $4`,
+          [deadline, `Form ${stage.no}`, stage.name, result.rows[0].id],
+        )
+      }
       stages.push(result.rows[0].id)
     }
 
@@ -266,6 +283,45 @@ export async function seed(pool, password = 'CapstoneDemo123!') {
         [projects.solar, users['DUMMY-STUDENT-1'], body, hidden],
       )
     }
+
+    const dummyCriteria = [
+      {
+        key: 'contribution',
+        label: 'Kontribusi teknis & penyelesaian tugas',
+        min_score: 1,
+        max_score: 5,
+      },
+      {
+        key: 'collaboration',
+        label: 'Kerja sama tim & komunikasi',
+        min_score: 1,
+        max_score: 5,
+      },
+      {
+        key: 'reliability',
+        label: 'Ketepatan waktu & tanggung jawab',
+        min_score: 1,
+        max_score: 5,
+      },
+      {
+        key: 'initiative',
+        label: 'Inisiatif & pemecahan masalah',
+        min_score: 1,
+        max_score: 5,
+      },
+    ]
+    await client.query(
+      `INSERT INTO peer_review_questionnaires (title, description, criteria, is_active, created_by)
+      SELECT $1, $2, $3::jsonb, TRUE, $4
+      WHERE NOT EXISTS (SELECT 1 FROM peer_review_questionnaires)`,
+      [
+        'Evaluasi Rekan Tim Capstone (Dummy)',
+        'Kuesioner contoh untuk menilai kontribusi anggota kelompok. Admin dapat mengubah atau mengganti kriteria ini kapan saja.',
+        JSON.stringify(dummyCriteria),
+        users['DUMMY-ADMIN'],
+      ],
+    )
+
     return { users, projects, categories: categoryIds, programs, periods }
   })
 }

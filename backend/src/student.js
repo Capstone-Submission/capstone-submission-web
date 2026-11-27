@@ -1,0 +1,293 @@
+import { Router } from 'express'
+import { z } from 'zod'
+import { audit, transaction } from './db.js'
+import { HttpError } from './errors.js'
+import { loadProjectAccess, requireRole } from './permissions.js'
+import { STAGE_ACTION, transitionStage } from './stage-engine.js'
+import { loadProjectSummary, loadProjectWorkflowDetail } from './group-details.js'
+import {
+  createPdfUploadMiddleware,
+  saveStagePdfUpload,
+} from './documents.js'
+import {
+  loadStudentPeerReviewState,
+  submitStudentPeerReview,
+} from './peer-review.js'
+import { parse } from './validation.js'
+
+const stageNoSchema = z.coerce.number().int().min(1).max(5)
+
+const draftSchema = z.strictObject({
+  data: z.record(z.string(), z.unknown()).optional(),
+  overview: z.string().trim().max(5000).optional(),
+  team_name: z.string().trim().min(1).max(150).optional(),
+  youtube_url: z.string().trim().url().max(500).nullable().optional(),
+  form4_video_url: z.string().trim().url().max(500).nullable().optional(),
+})
+
+const submitSchema = z
+  .strictObject({
+    note: z.string().trim().max(2000).optional(),
+  })
+  .optional()
+
+const changeRequestSchema = z.strictObject({
+  reason: z.string().trim().min(1).max(2000),
+  items: z
+    .array(
+      z.strictObject({
+        target_field: z.string().trim().min(1).max(150),
+        new_value: z.string().trim().max(5000).optional(),
+      }),
+    )
+    .max(20)
+    .optional(),
+})
+
+async function resolveStudentProject(db, userId) {
+  const { rows } = await db.query(
+    `SELECT pm.id AS member_id, pm.is_leader, p.id AS project_id
+    FROM project_members pm
+    JOIN projects p ON p.id = pm.project_id
+    WHERE pm.user_id = $1
+    ORDER BY p.created_at DESC, p.id DESC
+    LIMIT 1`,
+    [userId],
+  )
+  if (!rows[0]) {
+    throw new HttpError(
+      404,
+      'PROJECT_NOT_FOUND',
+      'You are not assigned to any capstone project.',
+    )
+  }
+  return {
+    projectId: String(rows[0].project_id),
+    memberId: String(rows[0].member_id),
+    isLeader: Boolean(rows[0].is_leader),
+  }
+}
+
+export function studentRouter({ pool, config }) {
+  const router = Router()
+  const uploadPdf = createPdfUploadMiddleware(config.uploadDir)
+
+  router.use(requireRole(pool, config.jwtSecret, 'student'))
+
+  router.get('/project', async (request, response) => {
+    const membership = await resolveStudentProject(pool, request.user.id)
+    const project = await loadProjectSummary(pool, membership.projectId)
+    response.json({
+      data: {
+        ...project,
+        my_membership: {
+          member_id: membership.memberId,
+          is_leader: membership.isLeader,
+        },
+      },
+    })
+  })
+
+  router.get('/project/stages', async (request, response) => {
+    const membership = await resolveStudentProject(pool, request.user.id)
+    const detail = await loadProjectWorkflowDetail(pool, membership.projectId)
+    response.json({
+      data: {
+        project_id: membership.projectId,
+        my_membership: {
+          member_id: membership.memberId,
+          is_leader: membership.isLeader,
+        },
+        stages: detail.stages,
+        change_requests: detail.change_requests,
+      },
+    })
+  })
+
+  router.put('/stages/:stageNo', async (request, response) => {
+    const stageNo = parse(stageNoSchema, request.params.stageNo)
+    const input = parse(draftSchema, request.body || {})
+    const membership = await resolveStudentProject(pool, request.user.id)
+
+    await transitionStage(pool, {
+      projectId: membership.projectId,
+      stageNo,
+      action: STAGE_ACTION.SAVE_DRAFT,
+      actor: request.user,
+    })
+
+    if (
+      input.data !== undefined ||
+      input.overview !== undefined ||
+      input.team_name !== undefined ||
+      input.youtube_url !== undefined ||
+      input.form4_video_url !== undefined
+    ) {
+      await transaction(pool, async (client) => {
+        if (input.data !== undefined) {
+          await client.query(
+            `UPDATE stage_submissions ss
+            SET data = COALESCE(ss.data, '{}'::jsonb) || $1::jsonb, updated_at = NOW()
+            FROM form_stages fs
+            WHERE ss.project_id = $2 AND fs.id = ss.stage_id AND fs.stage_no = $3`,
+            [JSON.stringify(input.data), membership.projectId, stageNo],
+          )
+        }
+
+        const projectFields = [
+          'overview',
+          'team_name',
+          'youtube_url',
+          'form4_video_url',
+        ].filter((key) => input[key] !== undefined)
+
+        if (projectFields.length > 0) {
+          const assignments = projectFields
+            .map((key, index) => `${key} = $${index + 1}`)
+            .join(', ')
+          await client.query(
+            `UPDATE projects SET ${assignments} WHERE id = $${projectFields.length + 1}`,
+            [...projectFields.map((key) => input[key]), membership.projectId],
+          )
+        }
+      })
+    }
+
+    const detail = await loadProjectWorkflowDetail(pool, membership.projectId)
+    const stage = detail.stages.find((item) => item.stage_no === stageNo)
+    response.json({ data: stage })
+  })
+
+  router.post('/stages/:stageNo/submit', async (request, response) => {
+    const stageNo = parse(stageNoSchema, request.params.stageNo)
+    const input = parse(submitSchema, request.body)
+    const membership = await resolveStudentProject(pool, request.user.id)
+
+    const updated = await transitionStage(pool, {
+      projectId: membership.projectId,
+      stageNo,
+      action: STAGE_ACTION.SUBMIT,
+      actor: request.user,
+      note: input?.note,
+    })
+
+    response.json({
+      data: updated,
+      message: updated.penalty.applied
+        ? `Form ${stageNo} submitted past the deadline. A ${updated.penalty.percent}% late penalty has been applied.`
+        : `Form ${stageNo} submitted to your advisor.`,
+    })
+  })
+
+  router.post(
+    '/stages/:stageNo/documents',
+    uploadPdf,
+    async (request, response) => {
+      const stageNo = parse(stageNoSchema, request.params.stageNo)
+      const membership = await resolveStudentProject(pool, request.user.id)
+      const document = await saveStagePdfUpload(pool, config.uploadDir, {
+        projectId: membership.projectId,
+        stageNo,
+        actor: request.user,
+        file: request.file,
+        body: request.body,
+      })
+      response.status(201).json({ data: document })
+    },
+  )
+
+  router.get('/project/change-requests', async (request, response) => {
+    const membership = await resolveStudentProject(pool, request.user.id)
+    const detail = await loadProjectWorkflowDetail(pool, membership.projectId)
+    response.json({ data: detail.change_requests })
+  })
+
+  router.post('/project/change-requests', async (request, response) => {
+    const input = parse(changeRequestSchema, request.body)
+    const membership = await resolveStudentProject(pool, request.user.id)
+
+    const created = await transaction(pool, async (client) => {
+      const { project, capabilities } = await loadProjectAccess(
+        client,
+        request.user,
+        membership.projectId,
+      )
+      if (!capabilities.request_change) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'Only the group leader can submit a revision request.',
+        )
+      }
+      if (!project.is_published && project.status !== 'approved') {
+        throw new HttpError(
+          409,
+          'PROJECT_NOT_PUBLISHED',
+          'Revision requests apply to approved or published projects.',
+        )
+      }
+
+      const pending = await client.query(
+        `SELECT 1 FROM change_requests WHERE project_id = $1 AND status = 'pending' LIMIT 1`,
+        [membership.projectId],
+      )
+      if (pending.rowCount) {
+        throw new HttpError(
+          409,
+          'CHANGE_REQUEST_PENDING',
+          'There is already a pending revision request for this project.',
+        )
+      }
+
+      const { rows } = await client.query(
+        `INSERT INTO change_requests (project_id, requested_by, reason, status)
+        VALUES ($1, $2, $3, 'pending')
+        RETURNING id, project_id, requested_by, reason, status, created_at`,
+        [membership.projectId, request.user.id, input.reason],
+      )
+      const changeRequest = rows[0]
+
+      if (input.items?.length) {
+        for (const item of input.items) {
+          await client.query(
+            `INSERT INTO change_request_items (change_request_id, target_field, new_value)
+            VALUES ($1, $2, $3)`,
+            [changeRequest.id, item.target_field, item.new_value ?? null],
+          )
+        }
+      }
+
+      await audit(
+        client,
+        request.user.id,
+        'change_requests.created',
+        `projects/${membership.projectId}`,
+        { change_request_id: changeRequest.id, reason: input.reason },
+      )
+      return changeRequest
+    })
+
+    response.status(201).json({ data: created })
+  })
+
+  router.get('/peer-review', async (request, response) => {
+    const membership = await resolveStudentProject(pool, request.user.id)
+    const state = await loadStudentPeerReviewState(pool, {
+      projectId: membership.projectId,
+      studentId: request.user.id,
+    })
+    response.json({ data: state })
+  })
+
+  router.post('/peer-review', async (request, response) => {
+    const membership = await resolveStudentProject(pool, request.user.id)
+    const saved = await submitStudentPeerReview(pool, {
+      projectId: membership.projectId,
+      studentId: request.user.id,
+      body: request.body,
+    })
+    response.status(201).json({ data: saved })
+  })
+
+  return router
+}
