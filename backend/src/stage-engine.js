@@ -1,0 +1,351 @@
+import { HttpError } from './errors.js'
+import { audit, transaction } from './db.js'
+import { loadProjectAccess } from './permissions.js'
+
+/*
+ * Stage engine: the single place for the rules of the 5 sequential forms.
+ *
+ * Rules
+ * - A form is unlocked only when the previous ACTIVE form is approved. Inactive forms
+ *   (not announced yet) are skipped, so only the announced forms gate each other.
+ * - Students may edit or re-upload a form until it is approved.
+ * - Submitting after the effective deadline is allowed but marks the form late and
+ *   stores a penalty (default 5%). The penalty is decided by the FIRST submission, so
+ *   a revision requested by the advisor is never penalized.
+ * - An extension moves the deadline for one team and one form. The effective deadline
+ *   is the latest of the form default and all extensions.
+ * - The project is published only when the last active form is approved.
+ */
+
+export const STAGE_STATUS = Object.freeze({
+  NOT_STARTED: 'not_started',
+  DRAFT: 'draft',
+  SUBMITTED: 'submitted',
+  UNDER_REVIEW: 'under_review',
+  REVISION_NEEDED: 'revision_needed',
+  APPROVED: 'approved',
+})
+
+export const STAGE_ACTION = Object.freeze({
+  SAVE_DRAFT: 'save_draft',
+  SUBMIT: 'submit',
+  START_REVIEW: 'start_review',
+  APPROVE: 'approve',
+  REQUEST_REVISION: 'request_revision',
+})
+
+// The admin status override still writes these project-level values into stages.
+const LEGACY_STATUS = { resubmitted: 'submitted', published: 'approved' }
+
+export function normalizeStatus(status) {
+  if (!status) return STAGE_STATUS.NOT_STARTED
+  return LEGACY_STATUS[status] ?? status
+}
+
+const TRANSITIONS = {
+  not_started: { save_draft: 'draft', submit: 'submitted' },
+  draft: { save_draft: 'draft', submit: 'submitted' },
+  revision_needed: { save_draft: 'revision_needed', submit: 'submitted' },
+  submitted: {
+    save_draft: 'submitted',
+    start_review: 'under_review',
+    approve: 'approved',
+    request_revision: 'revision_needed',
+  },
+  under_review: {
+    save_draft: 'under_review',
+    approve: 'approved',
+    request_revision: 'revision_needed',
+  },
+  approved: {},
+}
+
+/** Returns the next status, or null when the action is not allowed from `current`. */
+export function nextStatus(current, action) {
+  return TRANSITIONS[normalizeStatus(current)]?.[action] ?? null
+}
+
+const toDate = (value) => (value == null ? null : new Date(value))
+
+/** Latest of the form default deadline and all extensions for this team. */
+export function effectiveDeadline(defaultDeadline, extensions = []) {
+  const base = toDate(defaultDeadline)
+  let deadline = base
+  let source = base ? 'default' : null
+  for (const extension of extensions) {
+    const candidate = toDate(extension.new_deadline)
+    if (candidate && (!deadline || candidate > deadline)) {
+      deadline = candidate
+      source = 'extension'
+    }
+  }
+  return { deadline, source }
+}
+
+/** Late means strictly after the deadline. No deadline means never late. */
+export function evaluateLateness({ deadline, at, penaltyPercent }) {
+  const limit = toDate(deadline)
+  const is_late = Boolean(limit) && toDate(at) > limit
+  return { is_late, penalty_percent: is_late ? Number(penaltyPercent) : 0 }
+}
+
+/**
+ * Computes the state of all forms for one project.
+ * stages: form_stages rows. submissions: stage_submissions rows of the project.
+ * extensions: deadline_extensions rows of the project.
+ */
+export function computeStageStates({
+  stages,
+  submissions,
+  extensions,
+  now = new Date(),
+}) {
+  const ordered = [...stages].sort((a, b) => a.stage_no - b.stage_no)
+  const current = toDate(now)
+  let previousApproved = true
+
+  return ordered.map((stage) => {
+    const submission = submissions.find(
+      (item) => String(item.stage_id) === String(stage.id),
+    )
+    const status = normalizeStatus(submission?.status)
+    const { deadline, source } = effectiveDeadline(
+      stage.default_deadline,
+      extensions.filter((item) => String(item.stage_id) === String(stage.id)),
+    )
+    const percent = Number(stage.late_penalty_percent ?? 5)
+
+    let locked = false
+    let lockedReason = null
+    if (!stage.is_active) {
+      locked = true
+      lockedReason = 'NOT_ANNOUNCED'
+    } else if (!previousApproved) {
+      locked = true
+      lockedReason = 'PREVIOUS_FORM_NOT_APPROVED'
+    }
+    if (stage.is_active) previousApproved = !locked && status === 'approved'
+
+    const waiting =
+      status === 'not_started' ||
+      status === 'draft' ||
+      status === 'revision_needed'
+    const overdue = Boolean(deadline) && waiting && current > deadline
+    const hasSubmitted = Boolean(submission?.submitted_at)
+    const canEdit = !locked && status !== 'approved'
+
+    return {
+      stage_id: String(stage.id),
+      stage_no: stage.stage_no,
+      name: stage.name,
+      is_active: stage.is_active,
+      status,
+      locked,
+      locked_reason: lockedReason,
+      deadline,
+      deadline_source: source,
+      late_penalty_percent: percent,
+      overdue,
+      penalty: hasSubmitted
+        ? {
+            applied: Boolean(submission.is_late),
+            percent: Number(submission.penalty_percent ?? 0),
+            deadline_at: toDate(submission.deadline_at),
+            projected: false,
+          }
+        : {
+            applied: false,
+            percent: overdue ? percent : 0,
+            deadline_at: null,
+            projected: overdue,
+          },
+      can_edit: canEdit,
+      can_submit: canEdit && waiting,
+    }
+  })
+}
+
+/** Loads and computes the states of all forms. `db` is a pool or a client. */
+export async function loadStageStates(db, projectId, now = new Date()) {
+  // Sequential on purpose: `db` can be a single transaction client.
+  const stages = await db.query(
+    `SELECT id, stage_no, name, default_deadline, is_active, late_penalty_percent
+    FROM form_stages ORDER BY stage_no`,
+  )
+  const submissions = await db.query(
+    `SELECT id, stage_id, status, submitted_at, deadline_at, is_late, penalty_percent
+    FROM stage_submissions WHERE project_id = $1`,
+    [projectId],
+  )
+  const extensions = await db.query(
+    `SELECT stage_id, new_deadline, reason, created_at, id
+    FROM deadline_extensions WHERE project_id = $1 ORDER BY created_at, id`,
+    [projectId],
+  )
+  return computeStageStates({
+    stages: stages.rows,
+    submissions: submissions.rows,
+    extensions: extensions.rows,
+    now,
+  })
+}
+
+const REVIEW_ACTIONS = [
+  STAGE_ACTION.START_REVIEW,
+  STAGE_ACTION.APPROVE,
+  STAGE_ACTION.REQUEST_REVISION,
+]
+
+// Project-level status follows the LAST active form only.
+const PROJECT_STATUS_BY_ACTION = {
+  submit: 'submitted',
+  start_review: 'under_review',
+  request_revision: 'revision_needed',
+  approve: 'published',
+}
+
+/**
+ * Applies one action to one form of one project, inside a transaction.
+ * actor is the authenticated user (id, role). Throws HttpError on any rule violation.
+ */
+export async function transitionStage(
+  pool,
+  { projectId, stageNo, action, actor, note = null, now = new Date() },
+) {
+  if (!Object.values(STAGE_ACTION).includes(action)) {
+    throw new HttpError(400, 'INVALID_ACTION', 'Unknown stage action.')
+  }
+  const trimmedNote = typeof note === 'string' ? note.trim() : ''
+  if (action === STAGE_ACTION.REQUEST_REVISION && !trimmedNote) {
+    throw new HttpError(
+      400,
+      'NOTE_REQUIRED',
+      'A note is required when requesting a revision.',
+    )
+  }
+
+  return transaction(pool, async (client) => {
+    // Serialize concurrent actions on the same project.
+    const locked = await client.query(
+      'SELECT id FROM projects WHERE id = $1 FOR UPDATE',
+      [projectId],
+    )
+    if (!locked.rows[0]) {
+      throw new HttpError(404, 'NOT_FOUND', 'The project was not found.')
+    }
+    const { capabilities } = await loadProjectAccess(client, actor, projectId)
+
+    const allowed =
+      action === STAGE_ACTION.SAVE_DRAFT
+        ? capabilities.edit_stage
+        : action === STAGE_ACTION.SUBMIT
+          ? capabilities.submit_stage
+          : REVIEW_ACTIONS.includes(action) && capabilities.review
+    if (!allowed) {
+      throw new HttpError(
+        403,
+        'FORBIDDEN',
+        'You are not allowed to do this on this form.',
+      )
+    }
+
+    const states = await loadStageStates(client, projectId, now)
+    const state = states.find((item) => item.stage_no === stageNo)
+    if (!state) {
+      throw new HttpError(404, 'NOT_FOUND', 'The form was not found.')
+    }
+    if (!state.is_active) {
+      throw new HttpError(409, 'STAGE_NOT_AVAILABLE', 'This form is not announced yet.')
+    }
+    if (state.locked) {
+      throw new HttpError(
+        409,
+        'STAGE_LOCKED',
+        'Complete and get the previous form approved first.',
+      )
+    }
+    const target = nextStatus(state.status, action)
+    if (!target) {
+      throw new HttpError(
+        409,
+        'INVALID_TRANSITION',
+        `Cannot ${action.replace('_', ' ')} a form that is ${state.status.replace('_', ' ')}.`,
+      )
+    }
+
+    await client.query(
+      `INSERT INTO stage_submissions (project_id, stage_id, status)
+      VALUES ($1, $2, $3) ON CONFLICT (project_id, stage_id) DO NOTHING`,
+      [projectId, state.stage_id, STAGE_STATUS.NOT_STARTED],
+    )
+    const submission = (
+      await client.query(
+        `SELECT id, status, submitted_at FROM stage_submissions
+        WHERE project_id = $1 AND stage_id = $2 FOR UPDATE`,
+        [projectId, state.stage_id],
+      )
+    ).rows[0]
+    const previous = normalizeStatus(submission.status)
+
+    const sets = ['status = $1', 'updated_at = $2']
+    const values = [target, now]
+    const add = (column, value) => {
+      values.push(value)
+      sets.push(`${column} = $${values.length}`)
+    }
+
+    if (action === STAGE_ACTION.SUBMIT && !submission.submitted_at) {
+      const lateness = evaluateLateness({
+        deadline: state.deadline,
+        at: now,
+        penaltyPercent: state.late_penalty_percent,
+      })
+      add('submitted_at', now)
+      add('deadline_at', state.deadline)
+      add('is_late', lateness.is_late)
+      add('penalty_percent', lateness.penalty_percent)
+    }
+    if (REVIEW_ACTIONS.includes(action)) {
+      add('reviewed_by', actor.id)
+      add('reviewed_at', now)
+    }
+    if (action === STAGE_ACTION.APPROVE) add('approved_at', now)
+
+    values.push(submission.id)
+    await client.query(
+      `UPDATE stage_submissions SET ${sets.join(', ')} WHERE id = $${values.length}`,
+      values,
+    )
+
+    if (previous !== target) {
+      await client.query(
+        `INSERT INTO status_history
+          (stage_submission_id, from_status, to_status, changed_by, note, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6)`,
+        [submission.id, previous, target, actor.id, trimmedNote || null, now],
+      )
+    }
+
+    const lastActive = Math.max(
+      ...states.filter((item) => item.is_active).map((item) => item.stage_no),
+    )
+    const projectStatus = PROJECT_STATUS_BY_ACTION[action]
+    if (state.stage_no === lastActive && projectStatus) {
+      await client.query(
+        'UPDATE projects SET status = $1, is_published = $2 WHERE id = $3',
+        [projectStatus, projectStatus === 'published', projectId],
+      )
+    }
+
+    await audit(
+      client,
+      actor.id,
+      `stages.${action}`,
+      `projects/${projectId}`,
+      { stage_no: stageNo, from: previous, to: target, note: trimmedNote || null },
+    )
+
+    const after = await loadStageStates(client, projectId, now)
+    return after.find((item) => item.stage_no === stageNo)
+  })
+}

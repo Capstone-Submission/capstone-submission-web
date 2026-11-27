@@ -1,0 +1,196 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  computeStageStates,
+  effectiveDeadline,
+  evaluateLateness,
+  nextStatus,
+  normalizeStatus,
+} from '../src/stage-engine.js'
+import { capabilitiesFor } from '../src/permissions.js'
+
+const stages = (overrides = {}) =>
+  [1, 2, 3, 4, 5].map((n) => ({
+    id: n,
+    stage_no: n,
+    name: `Form ${n}`,
+    default_deadline: null,
+    is_active: true,
+    late_penalty_percent: '5.00',
+    ...(overrides[n] || {}),
+  }))
+const states = (args) =>
+  computeStageStates({ stages: stages(), submissions: [], extensions: [], ...args })
+
+test('legacy project-level statuses map to stage statuses', () => {
+  assert.equal(normalizeStatus('published'), 'approved')
+  assert.equal(normalizeStatus('resubmitted'), 'submitted')
+  assert.equal(normalizeStatus(null), 'not_started')
+})
+
+test('status transitions follow the form workflow', () => {
+  assert.equal(nextStatus('not_started', 'submit'), 'submitted')
+  assert.equal(nextStatus('draft', 'save_draft'), 'draft')
+  assert.equal(nextStatus('submitted', 'save_draft'), 'submitted')
+  assert.equal(nextStatus('submitted', 'approve'), 'approved')
+  assert.equal(nextStatus('under_review', 'request_revision'), 'revision_needed')
+  assert.equal(nextStatus('revision_needed', 'submit'), 'submitted')
+  assert.equal(nextStatus('draft', 'approve'), null)
+  assert.equal(nextStatus('approved', 'save_draft'), null)
+  assert.equal(nextStatus('approved', 'request_revision'), null)
+})
+
+test('effective deadline is the latest of the default and the extensions', () => {
+  const none = effectiveDeadline(null, [])
+  assert.equal(none.deadline, null)
+  assert.equal(none.source, null)
+
+  const base = effectiveDeadline('2026-12-01T00:00:00Z', [])
+  assert.equal(base.source, 'default')
+
+  const extended = effectiveDeadline('2026-12-01T00:00:00Z', [
+    { new_deadline: '2026-12-05T00:00:00Z' },
+    { new_deadline: '2026-12-03T00:00:00Z' },
+  ])
+  assert.equal(extended.source, 'extension')
+  assert.equal(extended.deadline.toISOString(), '2026-12-05T00:00:00.000Z')
+
+  const earlier = effectiveDeadline('2026-12-10T00:00:00Z', [
+    { new_deadline: '2026-12-05T00:00:00Z' },
+  ])
+  assert.equal(earlier.source, 'default')
+})
+
+test('lateness is strictly after the deadline and uses the configured percent', () => {
+  const deadline = '2026-12-01T00:00:00Z'
+  assert.deepEqual(
+    evaluateLateness({ deadline, at: '2026-12-01T00:00:00Z', penaltyPercent: '5.00' }),
+    { is_late: false, penalty_percent: 0 },
+  )
+  assert.deepEqual(
+    evaluateLateness({ deadline, at: '2026-12-01T00:00:01Z', penaltyPercent: '5.00' }),
+    { is_late: true, penalty_percent: 5 },
+  )
+  assert.deepEqual(
+    evaluateLateness({ deadline: null, at: '2030-01-01T00:00:00Z', penaltyPercent: 5 }),
+    { is_late: false, penalty_percent: 0 },
+  )
+})
+
+test('forms unlock one after another', () => {
+  let result = states()
+  assert.equal(result[0].locked, false)
+  for (const form of result.slice(1)) {
+    assert.equal(form.locked, true)
+    assert.equal(form.locked_reason, 'PREVIOUS_FORM_NOT_APPROVED')
+  }
+
+  result = states({
+    submissions: [{ stage_id: 1, status: 'approved' }, { stage_id: 2, status: 'submitted' }],
+  })
+  assert.deepEqual(
+    result.map((form) => form.locked),
+    [false, false, true, true, true],
+  )
+})
+
+test('a submitted but not yet approved form keeps the next form locked', () => {
+  const result = states({ submissions: [{ stage_id: 1, status: 'submitted' }] })
+  assert.equal(result[1].locked, true)
+})
+
+test('forms that are not announced yet are skipped when unlocking', () => {
+  const result = computeStageStates({
+    stages: stages({
+      1: { is_active: false },
+      2: { is_active: false },
+      3: { is_active: false },
+      4: { is_active: false },
+    }),
+    submissions: [],
+    extensions: [],
+  })
+  assert.equal(result[0].locked_reason, 'NOT_ANNOUNCED')
+  assert.equal(result[3].locked_reason, 'NOT_ANNOUNCED')
+  assert.equal(result[4].locked, false)
+})
+
+test('overdue forms project the penalty until the form is submitted', () => {
+  const now = '2026-12-02T00:00:00Z'
+  const overdue = computeStageStates({
+    stages: stages({ 1: { default_deadline: '2026-12-01T00:00:00Z' } }),
+    submissions: [{ stage_id: 1, status: 'draft' }],
+    extensions: [],
+    now,
+  })[0]
+  assert.equal(overdue.overdue, true)
+  assert.deepEqual(
+    { applied: overdue.penalty.applied, percent: overdue.penalty.percent, projected: overdue.penalty.projected },
+    { applied: false, percent: 5, projected: true },
+  )
+
+  const extended = computeStageStates({
+    stages: stages({ 1: { default_deadline: '2026-12-01T00:00:00Z' } }),
+    submissions: [{ stage_id: 1, status: 'draft' }],
+    extensions: [{ stage_id: 1, new_deadline: '2026-12-10T00:00:00Z' }],
+    now,
+  })[0]
+  assert.equal(extended.overdue, false)
+  assert.equal(extended.deadline_source, 'extension')
+  assert.equal(extended.penalty.percent, 0)
+})
+
+test('a stored penalty is shown after submission and an approved form cannot be edited', () => {
+  const form = computeStageStates({
+    stages: stages({ 1: { default_deadline: '2026-12-01T00:00:00Z' } }),
+    submissions: [
+      {
+        stage_id: 1,
+        status: 'approved',
+        submitted_at: '2026-12-02T00:00:00Z',
+        deadline_at: '2026-12-01T00:00:00Z',
+        is_late: true,
+        penalty_percent: '5.00',
+      },
+    ],
+    extensions: [],
+    now: '2026-12-20T00:00:00Z',
+  })[0]
+  assert.equal(form.penalty.applied, true)
+  assert.equal(form.penalty.percent, 5)
+  assert.equal(form.can_edit, false)
+  assert.equal(form.overdue, false)
+})
+
+test('permission matrix: who can do what on one project', () => {
+  const project = { id: '1', advisor_id: '10' }
+  const as = (user, membership = null) => capabilitiesFor(user, project, membership)
+  const leader = as({ id: '1', role: 'student' }, { id: '1', is_leader: true })
+  const member = as({ id: '2', role: 'student' }, { id: '2', is_leader: false })
+  const outsider = as({ id: '3', role: 'student' }, null)
+  const advisor = as({ id: '10', role: 'staff' })
+  const staff = as({ id: '11', role: 'staff' })
+  const admin = as({ id: '99', role: 'super_admin' })
+
+  assert.equal(leader.submit_stage, true)
+  assert.equal(leader.request_change, true)
+  assert.equal(member.submit_stage, false)
+  assert.equal(member.edit_stage, true)
+  assert.equal(outsider.view, false)
+  assert.equal(outsider.download_files, false)
+  assert.equal(outsider.edit_stage, false)
+
+  assert.equal(advisor.review, true)
+  assert.equal(advisor.take_down, true)
+  assert.equal(advisor.manage_deadlines, false)
+  assert.equal(staff.view, true)
+  assert.equal(staff.download_files, true)
+  assert.equal(staff.review, false)
+  assert.equal(staff.comment, true)
+
+  assert.equal(admin.review, true)
+  assert.equal(admin.manage_deadlines, true)
+  assert.equal(admin.reassign_advisor, true)
+  assert.equal(admin.edit_stage, false)
+  assert.equal(admin.submit_stage, false)
+})
