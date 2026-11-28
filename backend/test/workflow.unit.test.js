@@ -1,0 +1,917 @@
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import jwt from 'jsonwebtoken'
+import { createApp } from '../src/app.js'
+
+const JWT_SECRET = 'workflow-unit-secret'
+
+function createWorkflowMockPool() {
+  const state = {
+    users: [
+      { id: '1', student_staff_id: 'ADM-1', name: 'Admin', role: 'super_admin', study_program_id: null, email: 'admin@example.invalid', is_active: true },
+      { id: '2', student_staff_id: 'ADV-1', name: 'Advisor One', role: 'staff', study_program_id: null, email: 'adv1@example.invalid', is_active: true },
+      { id: '3', student_staff_id: 'STF-2', name: 'Other Staff', role: 'staff', study_program_id: null, email: 'stf2@example.invalid', is_active: true },
+      { id: '4', student_staff_id: 'STU-1', name: 'Leader Student', role: 'student', study_program_id: '1', email: 'stu1@example.invalid', is_active: true },
+      { id: '5', student_staff_id: 'STU-2', name: 'Member Student', role: 'student', study_program_id: '1', email: 'stu2@example.invalid', is_active: true },
+      { id: '6', student_staff_id: 'STU-3', name: 'Outsider Student', role: 'student', study_program_id: '1', email: 'stu3@example.invalid', is_active: true },
+    ],
+    periods: [{ id: '1', academic_year: '2025/2026', semester: 1 }],
+    studyPrograms: [{ id: '1', name: 'Informatika' }],
+    categories: [{ id: '1', name: 'AI' }],
+    projects: [
+      {
+        id: '10',
+        title: 'Capstone Alpha',
+        overview: 'Initial overview',
+        team_name: 'Team Alpha',
+        advisor_id: '2',
+        period_id: '1',
+        status: 'draft',
+        is_published: false,
+        thumbnail_url: null,
+        youtube_url: null,
+        form4_video_url: null,
+        created_at: new Date().toISOString(),
+      },
+    ],
+    projectMembers: [
+      { id: '101', project_id: '10', user_id: '4', study_program_id: '1', is_leader: true },
+      { id: '102', project_id: '10', user_id: '5', study_program_id: '1', is_leader: false },
+    ],
+    formStages: [
+      { id: '1', stage_no: 1, name: 'Form 1', default_deadline: '2030-01-10T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
+      { id: '2', stage_no: 2, name: 'Form 2', default_deadline: '2020-01-10T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
+      { id: '3', stage_no: 3, name: 'Form 3', default_deadline: '2030-02-10T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
+      { id: '4', stage_no: 4, name: 'Form 4', default_deadline: '2030-03-10T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
+      { id: '5', stage_no: 5, name: 'Form 5', default_deadline: '2030-04-10T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
+    ],
+    stageSubmissions: [],
+    documents: [],
+    extensions: [],
+    statusHistory: [],
+    comments: [],
+    changeRequests: [],
+    changeRequestItems: [],
+    auditLogs: [],
+    settings: {
+      total_project_mb: 300,
+      max_pdfs_per_form: 3,
+      document_limits: {
+        individual_report: { extensions: ['pdf'], max_mb: 20 },
+      },
+    },
+    questionnaires: [
+      {
+        id: '1',
+        title: 'Peer Eval Dummy',
+        description: 'Demo',
+        criteria: [{ key: 'contribution', label: 'Contribution', min_score: 1, max_score: 5 }],
+        is_active: true,
+        created_by: '1',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ],
+    peerResponses: [],
+    seq: 500,
+  }
+
+  const nextId = () => String(++state.seq)
+
+  function query(sql, params = []) {
+    const q = sql.replace(/\s+/g, ' ').trim()
+
+    if (q === 'BEGIN' || q === 'COMMIT' || q === 'ROLLBACK') {
+      return Promise.resolve({ rows: [], rowCount: 0 })
+    }
+
+    if (q.includes('FROM users WHERE id = $1 AND is_active')) {
+      const user = state.users.find((u) => u.id === String(params[0]) && u.is_active)
+      return Promise.resolve({ rows: user ? [{ ...user }] : [], rowCount: user ? 1 : 0 })
+    }
+
+    if (q.startsWith('SELECT id, stage_no, name, default_deadline, is_active, late_penalty_percent FROM form_stages ORDER BY stage_no')) {
+      return Promise.resolve({
+        rows: [...state.formStages].sort((a, b) => a.stage_no - b.stage_no),
+        rowCount: state.formStages.length,
+      })
+    }
+
+    if (q.startsWith('SELECT id, stage_no, name, default_deadline, is_active, late_penalty_percent FROM form_stages WHERE id = $1')) {
+      const stage = state.formStages.find((s) => s.id === String(params[0]))
+      return Promise.resolve({ rows: stage ? [{ ...stage }] : [], rowCount: stage ? 1 : 0 })
+    }
+
+    if (q.startsWith('UPDATE form_stages SET')) {
+      const id = String(params[params.length - 1])
+      const stage = state.formStages.find((s) => s.id === id)
+      if (!stage) return Promise.resolve({ rows: [], rowCount: 0 })
+      const setMatch = q.match(/SET (.+) WHERE id =/)
+      const assignments = setMatch[1].split(',').map((part) => part.trim())
+      assignments.forEach((assign, idx) => {
+        const col = assign.split('=')[0].trim()
+        stage[col] = col === 'late_penalty_percent' ? String(params[idx]) : params[idx]
+      })
+      return Promise.resolve({ rows: [{ ...stage }], rowCount: 1 })
+    }
+
+    if (q.includes('FROM project_members pm JOIN projects p ON p.id = pm.project_id WHERE pm.user_id = $1')) {
+      const pm = state.projectMembers.find((m) => m.user_id === String(params[0]))
+      if (!pm) return Promise.resolve({ rows: [], rowCount: 0 })
+      return Promise.resolve({
+        rows: [{ member_id: pm.id, is_leader: pm.is_leader, project_id: pm.project_id }],
+        rowCount: 1,
+      })
+    }
+
+    if (q.includes('FROM projects p JOIN periods pe ON pe.id = p.period_id LEFT JOIN users a ON a.id = p.advisor_id WHERE p.id = $1')) {
+      const p = state.projects.find((item) => item.id === String(params[0]))
+      if (!p) return Promise.resolve({ rows: [], rowCount: 0 })
+      const pe = state.periods[0]
+      const a = state.users.find((u) => u.id === p.advisor_id)
+      const members = state.projectMembers
+        .filter((m) => m.project_id === p.id)
+        .map((m) => {
+          const u = state.users.find((usr) => usr.id === m.user_id)
+          return {
+            member_id: m.id,
+            user_id: u.id,
+            student_staff_id: u.student_staff_id,
+            name: u.name,
+            is_leader: m.is_leader,
+            study_program: { id: '1', name: 'Informatika' },
+          }
+        })
+      return Promise.resolve({
+        rows: [{
+          ...p,
+          period: { id: pe.id, academic_year: pe.academic_year, semester: pe.semester },
+          advisor: a ? { id: a.id, name: a.name, student_staff_id: a.student_staff_id, is_active: a.is_active } : null,
+          categories: [{ id: '1', name: 'AI' }],
+          members,
+        }],
+        rowCount: 1,
+      })
+    }
+
+    if (q.startsWith('SELECT id FROM projects WHERE id = $1')) {
+      const p = state.projects.find((item) => item.id === String(params[0]))
+      return Promise.resolve({ rows: p ? [{ id: p.id }] : [], rowCount: p ? 1 : 0 })
+    }
+
+    if (q.includes('FROM projects p LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = $2 WHERE p.id = $1')) {
+      const p = state.projects.find((item) => item.id === String(params[0]))
+      if (!p) return Promise.resolve({ rows: [], rowCount: 0 })
+      const pm = state.projectMembers.find((m) => m.project_id === p.id && m.user_id === String(params[1]))
+      return Promise.resolve({
+        rows: [{
+          id: p.id,
+          advisor_id: p.advisor_id,
+          status: p.status,
+          is_published: p.is_published,
+          member_id: pm ? pm.id : null,
+          is_leader: pm ? pm.is_leader : null,
+        }],
+        rowCount: 1,
+      })
+    }
+
+    if (q.endsWith('FROM stage_submissions WHERE project_id = $1')) {
+      const rows = state.stageSubmissions.filter((s) => s.project_id === String(params[0]))
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.includes('FROM stage_submissions ss LEFT JOIN users r')) {
+      const rows = state.stageSubmissions
+        .filter((s) => s.project_id === String(params[0]))
+        .map((s) => {
+          const rev = state.users.find((u) => u.id === s.reviewed_by)
+          return { ...s, reviewed_by_name: rev?.name || null }
+        })
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.includes('FROM deadline_extensions WHERE project_id = $1 AND stage_id = $2')) {
+      const rows = state.extensions.filter(
+        (e) => e.project_id === String(params[0]) && e.stage_id === String(params[1]),
+      )
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.includes('FROM deadline_extensions WHERE project_id = $1')) {
+      const rows = state.extensions.filter((e) => e.project_id === String(params[0]))
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.includes('FROM deadline_extensions de LEFT JOIN users u')) {
+      const rows = state.extensions
+        .filter((e) => e.project_id === String(params[0]))
+        .map((e) => ({
+          ...e,
+          granted_by_name: state.users.find((u) => u.id === e.granted_by)?.name || null,
+        }))
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('INSERT INTO stage_submissions')) {
+      const existing = state.stageSubmissions.find(
+        (s) => s.project_id === String(params[0]) && s.stage_id === String(params[1]),
+      )
+      if (!existing) {
+        state.stageSubmissions.push({
+          id: nextId(),
+          project_id: String(params[0]),
+          stage_id: String(params[1]),
+          status: params[2],
+          data: {},
+          submitted_at: null,
+          reviewed_by: null,
+          reviewed_at: null,
+          approved_at: null,
+          deadline_at: null,
+          is_late: false,
+          penalty_percent: 0,
+          created_at: new Date(),
+          updated_at: new Date(),
+        })
+      }
+      return Promise.resolve({ rows: [], rowCount: existing ? 0 : 1 })
+    }
+
+    if (q.startsWith('SELECT id, status, submitted_at FROM stage_submissions WHERE project_id = $1 AND stage_id = $2') ||
+        q.startsWith('SELECT id, status FROM stage_submissions WHERE project_id = $1 AND stage_id = $2')) {
+      const sub = state.stageSubmissions.find(
+        (s) => s.project_id === String(params[0]) && s.stage_id === String(params[1]),
+      )
+      return Promise.resolve({ rows: sub ? [{ ...sub }] : [], rowCount: sub ? 1 : 0 })
+    }
+
+    if (q.startsWith('SELECT ss.id, ss.project_id, fs.stage_no FROM stage_submissions ss JOIN form_stages fs ON fs.id = ss.stage_id WHERE ss.id = $1')) {
+      const sub = state.stageSubmissions.find((s) => s.id === String(params[0]))
+      if (!sub) return Promise.resolve({ rows: [], rowCount: 0 })
+      const stage = state.formStages.find((st) => st.id === sub.stage_id)
+      return Promise.resolve({
+        rows: [{ id: sub.id, project_id: sub.project_id, stage_no: stage.stage_no }],
+        rowCount: 1,
+      })
+    }
+
+    if (q.startsWith('UPDATE stage_submissions SET status = $1')) {
+      const id = String(params[params.length - 1])
+      const sub = state.stageSubmissions.find((s) => s.id === id)
+      if (!sub) return Promise.resolve({ rows: [], rowCount: 0 })
+      const setPart = q.match(/SET (.+) WHERE id =/)[1]
+      setPart.split(',').forEach((part, idx) => {
+        const col = part.split('=')[0].trim()
+        if (params[idx] !== undefined && !part.includes('NOW()')) sub[col] = params[idx]
+      })
+      return Promise.resolve({ rows: [{ ...sub }], rowCount: 1 })
+    }
+
+    if (q.startsWith('UPDATE stage_submissions ss SET data =')) {
+      const stage = state.formStages.find((fs) => fs.stage_no === Number(params[2]))
+      const sub = state.stageSubmissions.find(
+        (s) => s.project_id === String(params[1]) && s.stage_id === stage.id,
+      )
+      if (sub) {
+        sub.data = { ...(sub.data || {}), ...JSON.parse(params[0]) }
+      }
+      return Promise.resolve({ rows: [], rowCount: sub ? 1 : 0 })
+    }
+
+    if (q.startsWith('UPDATE projects SET')) {
+      const id = String(params[params.length - 1])
+      const p = state.projects.find((item) => item.id === id)
+      if (!p) return Promise.resolve({ rows: [], rowCount: 0 })
+      const setPart = q.match(/SET (.+) WHERE id =/)[1]
+      setPart.split(',').forEach((part, idx) => {
+        const col = part.split('=')[0].trim()
+        p[col] = params[idx]
+      })
+      return Promise.resolve({ rows: [{ ...p }], rowCount: 1 })
+    }
+
+    if (q.startsWith('INSERT INTO status_history')) {
+      state.statusHistory.push({
+        id: nextId(),
+        stage_submission_id: String(params[0]),
+        from_status: params[1],
+        to_status: params[2],
+        changed_by: String(params[3]),
+        note: params[4] || null,
+        created_at: params[5] || new Date(),
+      })
+      return Promise.resolve({ rows: [], rowCount: 1 })
+    }
+
+    if (q.startsWith('SELECT value FROM system_settings WHERE id = 1')) {
+      return Promise.resolve({ rows: [{ value: state.settings }], rowCount: 1 })
+    }
+
+    if (q.startsWith('SELECT COUNT(*) FROM documents WHERE stage_submission_id = $1 AND status = \'active\'')) {
+      const count = state.documents.filter(
+        (d) => d.stage_submission_id === String(params[0]) && d.status === 'active',
+      ).length
+      return Promise.resolve({ rows: [{ count: String(count) }], rowCount: 1 })
+    }
+
+    if (q.startsWith('SELECT COALESCE(SUM(d.size_bytes), 0) AS total_bytes FROM documents d')) {
+      const subIds = state.stageSubmissions
+        .filter((s) => s.project_id === String(params[0]))
+        .map((s) => s.id)
+      const total = state.documents
+        .filter((d) => subIds.includes(d.stage_submission_id) && d.status === 'active')
+        .reduce((sum, d) => sum + Number(d.size_bytes || 0), 0)
+      return Promise.resolve({ rows: [{ total_bytes: String(total) }], rowCount: 1 })
+    }
+
+    if (q.startsWith('SELECT COALESCE(MAX(version), 0) AS max_version FROM documents')) {
+      const versions = state.documents
+        .filter(
+          (d) =>
+            d.stage_submission_id === String(params[0]) && d.doc_type === params[1],
+        )
+        .map((d) => d.version)
+      return Promise.resolve({
+        rows: [{ max_version: versions.length ? Math.max(...versions) : 0 }],
+        rowCount: 1,
+      })
+    }
+
+    if (q.startsWith('SELECT id, size_bytes FROM documents WHERE id = $1 AND stage_submission_id = $2')) {
+      const doc = state.documents.find(
+        (d) =>
+          d.id === String(params[0]) &&
+          d.stage_submission_id === String(params[1]) &&
+          d.status === 'active',
+      )
+      return Promise.resolve({ rows: doc ? [{ ...doc }] : [], rowCount: doc ? 1 : 0 })
+    }
+
+    if (q.startsWith("UPDATE documents SET status = 'archived' WHERE id = $1")) {
+      const doc = state.documents.find((d) => d.id === String(params[0]))
+      if (doc) doc.status = 'archived'
+      return Promise.resolve({ rows: [], rowCount: doc ? 1 : 0 })
+    }
+
+    if (q.startsWith('INSERT INTO documents')) {
+      const row = {
+        id: nextId(),
+        stage_submission_id: String(params[0]),
+        member_id: params[1],
+        doc_type: params[2],
+        file_path: params[3],
+        original_name: params[4],
+        size_bytes: params[5],
+        mime_type: 'application/pdf',
+        sha256: params[6],
+        scan_status: 'pending',
+        version: params[7],
+        status: 'active',
+        uploaded_by: String(params[8]),
+        created_at: new Date(),
+      }
+      state.documents.push(row)
+      return Promise.resolve({ rows: [{ ...row }], rowCount: 1 })
+    }
+
+    if (q.includes('FROM documents d JOIN stage_submissions ss ON ss.id = d.stage_submission_id WHERE d.id = $1')) {
+      const doc = state.documents.find((d) => d.id === String(params[0]))
+      if (!doc) return Promise.resolve({ rows: [], rowCount: 0 })
+      const sub = state.stageSubmissions.find((s) => s.id === doc.stage_submission_id)
+      return Promise.resolve({
+        rows: [{ ...doc, project_id: sub.project_id }],
+        rowCount: 1,
+      })
+    }
+
+    if (q.includes('FROM documents d JOIN stage_submissions ss ON ss.id = d.stage_submission_id LEFT JOIN users u')) {
+      const subIds = state.stageSubmissions
+        .filter((s) => s.project_id === String(params[0]))
+        .map((s) => s.id)
+      const rows = state.documents
+        .filter((d) => subIds.includes(d.stage_submission_id))
+        .map((d) => ({
+          ...d,
+          uploaded_by_name: state.users.find((u) => u.id === d.uploaded_by)?.name || null,
+        }))
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.includes('FROM status_history sh JOIN stage_submissions ss')) {
+      const subIds = state.stageSubmissions
+        .filter((s) => s.project_id === String(params[0]))
+        .map((s) => s.id)
+      const rows = state.statusHistory
+        .filter((h) => subIds.includes(h.stage_submission_id))
+        .map((h) => {
+          const sub = state.stageSubmissions.find((s) => s.id === h.stage_submission_id)
+          const st = state.formStages.find((f) => f.id === sub.stage_id)
+          return {
+            ...h,
+            stage_no: st.stage_no,
+            changed_by_name: state.users.find((u) => u.id === h.changed_by)?.name || null,
+          }
+        })
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.includes('FROM comments c JOIN users u')) {
+      const rows = state.comments
+        .filter((c) => c.project_id === String(params[0]))
+        .map((c) => {
+          const u = state.users.find((usr) => usr.id === c.user_id)
+          return { ...c, author_name: u.name, author_role: u.role }
+        })
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.includes('FROM change_requests cr JOIN users req')) {
+      const rows = state.changeRequests
+        .filter((cr) => cr.project_id === String(params[0]))
+        .map((cr) => ({
+          ...cr,
+          requested_by_name: state.users.find((u) => u.id === cr.requested_by)?.name || null,
+          reviewed_by_name: state.users.find((u) => u.id === cr.reviewed_by)?.name || null,
+        }))
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('SELECT COUNT(*) FROM projects p')) {
+      return Promise.resolve({ rows: [{ count: String(state.projects.length) }], rowCount: 1 })
+    }
+
+    if (q.includes('FROM projects p JOIN periods pe ON pe.id = p.period_id LEFT JOIN users a ON a.id = p.advisor_id') && q.includes('LIMIT')) {
+      const rows = state.projects.map((p) => {
+        const pe = state.periods[0]
+        const a = state.users.find((u) => u.id === p.advisor_id)
+        return {
+          ...p,
+          period: { id: pe.id, academic_year: pe.academic_year, semester: pe.semester },
+          advisor: a ? { id: a.id, name: a.name, is_active: a.is_active } : null,
+          members: state.projectMembers
+            .filter((m) => m.project_id === p.id)
+            .map((m) => ({
+              id: m.user_id,
+              name: state.users.find((u) => u.id === m.user_id).name,
+              is_leader: m.is_leader,
+            })),
+        }
+      })
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.includes('WHERE project_id = ANY($1::bigint[])') && q.includes('stage_submissions')) {
+      return Promise.resolve({ rows: state.stageSubmissions, rowCount: state.stageSubmissions.length })
+    }
+
+    if (q.includes('WHERE project_id = ANY($1::bigint[])') && q.includes('deadline_extensions')) {
+      return Promise.resolve({ rows: state.extensions, rowCount: state.extensions.length })
+    }
+
+    if (q.startsWith('SELECT id, stage_no, default_deadline FROM form_stages WHERE stage_no = $1')) {
+      const stage = state.formStages.find((s) => s.stage_no === Number(params[0]))
+      return Promise.resolve({ rows: stage ? [{ ...stage }] : [], rowCount: stage ? 1 : 0 })
+    }
+
+    if (q.startsWith('INSERT INTO deadline_extensions')) {
+      const row = {
+        id: nextId(),
+        project_id: String(params[0]),
+        stage_id: String(params[1]),
+        new_deadline: params[2],
+        reason: params[3],
+        granted_by: String(params[4]),
+        created_at: new Date(),
+      }
+      state.extensions.push(row)
+      return Promise.resolve({ rows: [row], rowCount: 1 })
+    }
+
+    if (q.startsWith('SELECT id, status, is_published FROM projects WHERE id = $1')) {
+      const p = state.projects.find((item) => item.id === String(params[0]))
+      return Promise.resolve({ rows: p ? [{ id: p.id, status: p.status, is_published: p.is_published }] : [], rowCount: p ? 1 : 0 })
+    }
+
+    if (q.includes('ORDER BY fs.stage_no DESC, ss.id DESC LIMIT 1 FOR UPDATE OF ss')) {
+      const subs = state.stageSubmissions.filter((s) => s.project_id === String(params[0]))
+      if (!subs.length) return Promise.resolve({ rows: [], rowCount: 0 })
+      const sorted = [...subs].sort((a, b) => Number(b.stage_id) - Number(a.stage_id))
+      return Promise.resolve({ rows: [{ id: sorted[0].id, status: sorted[0].status }], rowCount: 1 })
+    }
+
+    if (q.startsWith('SELECT 1 FROM change_requests WHERE project_id = $1 AND status = \'pending\'')) {
+      const found = state.changeRequests.some(
+        (cr) => cr.project_id === String(params[0]) && cr.status === 'pending',
+      )
+      return Promise.resolve({ rows: found ? [{ '?column?': 1 }] : [], rowCount: found ? 1 : 0 })
+    }
+
+    if (q.startsWith('INSERT INTO change_requests')) {
+      const row = {
+        id: nextId(),
+        project_id: String(params[0]),
+        requested_by: String(params[1]),
+        reason: params[2],
+        status: 'pending',
+        reviewed_by: null,
+        review_note: null,
+        reviewed_at: null,
+        created_at: new Date(),
+      }
+      state.changeRequests.push(row)
+      return Promise.resolve({ rows: [row], rowCount: 1 })
+    }
+
+    if (q.startsWith('SELECT id, project_id, reason, status FROM change_requests WHERE id = $1')) {
+      const cr = state.changeRequests.find((item) => item.id === String(params[0]))
+      return Promise.resolve({ rows: cr ? [{ ...cr }] : [], rowCount: cr ? 1 : 0 })
+    }
+
+    if (q.startsWith('UPDATE change_requests SET status = $1')) {
+      const cr = state.changeRequests.find((item) => item.id === String(params[3]))
+      if (cr) {
+        cr.status = params[0]
+        cr.reviewed_by = String(params[1])
+        cr.review_note = params[2]
+        cr.reviewed_at = new Date()
+      }
+      return Promise.resolve({ rows: cr ? [{ ...cr }] : [], rowCount: cr ? 1 : 0 })
+    }
+
+    if (q.includes('FROM peer_review_questionnaires WHERE is_active = TRUE')) {
+      const active = state.questionnaires.find((item) => item.is_active)
+      return Promise.resolve({ rows: active ? [active] : [], rowCount: active ? 1 : 0 })
+    }
+
+    if (q.includes('FROM peer_review_questionnaires ORDER BY')) {
+      return Promise.resolve({ rows: state.questionnaires, rowCount: state.questionnaires.length })
+    }
+
+    if (q.startsWith('UPDATE peer_review_questionnaires SET is_active = FALSE')) {
+      state.questionnaires.forEach((item) => {
+        item.is_active = false
+      })
+      return Promise.resolve({ rows: [], rowCount: 1 })
+    }
+
+    if (q.startsWith('INSERT INTO peer_review_questionnaires')) {
+      const row = {
+        id: nextId(),
+        title: params[0],
+        description: params[1],
+        criteria: JSON.parse(params[2]),
+        is_active: params[3],
+        created_by: String(params[4]),
+        created_at: new Date(),
+        updated_at: new Date(),
+      }
+      state.questionnaires.push(row)
+      return Promise.resolve({ rows: [row], rowCount: 1 })
+    }
+
+    if (q.includes('FROM project_members pm JOIN users u ON u.id = pm.user_id WHERE pm.project_id = $1 AND u.id <> $2')) {
+      const rows = state.projectMembers
+        .filter((m) => m.project_id === String(params[0]) && m.user_id !== String(params[1]))
+        .map((m) => {
+          const u = state.users.find((usr) => usr.id === m.user_id)
+          return { id: u.id, student_staff_id: u.student_staff_id, name: u.name, is_leader: m.is_leader }
+        })
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.includes('FROM project_members pm JOIN users u ON u.id = pm.user_id WHERE pm.project_id = $1')) {
+      const rows = state.projectMembers
+        .filter((m) => m.project_id === String(params[0]))
+        .map((m) => {
+          const u = state.users.find((usr) => usr.id === m.user_id)
+          return { id: u.id, student_staff_id: u.student_staff_id, name: u.name, is_leader: m.is_leader }
+        })
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('SELECT 1 FROM project_members WHERE project_id = $1 AND user_id = $2')) {
+      const exists = state.projectMembers.some(
+        (m) => m.project_id === String(params[0]) && m.user_id === String(params[1]),
+      )
+      return Promise.resolve({ rows: exists ? [{ '?column?': 1 }] : [], rowCount: exists ? 1 : 0 })
+    }
+
+    if (q.startsWith('SELECT id, reviewed_user_id, scores, comments, created_at, updated_at FROM peer_review_responses')) {
+      const rows = state.peerResponses.filter(
+        (r) =>
+          r.questionnaire_id === String(params[0]) &&
+          r.project_id === String(params[1]) &&
+          r.reviewer_id === String(params[2]),
+      )
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('INSERT INTO peer_review_responses')) {
+      const existing = state.peerResponses.find(
+        (r) =>
+          r.questionnaire_id === String(params[0]) &&
+          r.project_id === String(params[1]) &&
+          r.reviewer_id === String(params[2]) &&
+          r.reviewed_user_id === String(params[3]),
+      )
+      if (existing) {
+        existing.scores = JSON.parse(params[4])
+        existing.comments = params[5]
+        existing.updated_at = new Date()
+        return Promise.resolve({ rows: [{ ...existing }], rowCount: 1 })
+      }
+      const row = {
+        id: nextId(),
+        questionnaire_id: String(params[0]),
+        project_id: String(params[1]),
+        reviewer_id: String(params[2]),
+        reviewed_user_id: String(params[3]),
+        scores: JSON.parse(params[4]),
+        comments: params[5],
+        created_at: new Date(),
+        updated_at: new Date(),
+      }
+      state.peerResponses.push(row)
+      return Promise.resolve({ rows: [{ ...row }], rowCount: 1 })
+    }
+
+    if (q.includes('FROM peer_review_responses pr JOIN users r1')) {
+      const rows = state.peerResponses
+        .filter(
+          (r) =>
+            r.questionnaire_id === String(params[0]) &&
+            r.project_id === String(params[1]),
+        )
+        .map((r) => ({
+          ...r,
+          reviewer_name: state.users.find((u) => u.id === r.reviewer_id)?.name,
+          reviewed_user_name: state.users.find((u) => u.id === r.reviewed_user_id)?.name,
+        }))
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('INSERT INTO audit_logs')) {
+      state.auditLogs.push({
+        user_id: params[0],
+        action: params[1],
+        target: params[2],
+        details: params[3],
+      })
+      return Promise.resolve({ rows: [], rowCount: 1 })
+    }
+
+    throw new Error(`Unhandled workflow mock query: ${q}`)
+  }
+
+  return {
+    state,
+    query,
+    connect: async () => ({ query, release() {} }),
+  }
+}
+
+let pool
+let server
+let baseUrl
+let tempUploadDir
+
+const sign = (id) =>
+  jwt.sign({}, JWT_SECRET, { subject: String(id), algorithm: 'HS256', expiresIn: '15m' })
+
+before(async () => {
+  tempUploadDir = await fs.mkdtemp(path.join(os.tmpdir(), 'capstone-upload-test-'))
+  pool = createWorkflowMockPool()
+  server = createApp({
+    pool,
+    config: {
+      jwtSecret: JWT_SECRET,
+      corsOrigin: 'http://localhost:5173',
+      uploadDir: tempUploadDir,
+    },
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  baseUrl = `http://127.0.0.1:${server.address().port}/api`
+})
+
+after(async () => {
+  if (server) await new Promise((resolve) => server.close(resolve))
+  if (tempUploadDir) await fs.rm(tempUploadDir, { recursive: true, force: true })
+})
+
+async function jsonReq(method, p, body, userId) {
+  const res = await fetch(baseUrl + p, {
+    method,
+    headers: {
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(userId ? { Authorization: `Bearer ${sign(userId)}` } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const text = await res.text()
+  return { status: res.status, headers: res.headers, body: text ? JSON.parse(text) : null }
+}
+
+async function uploadReq(stageNo, userId, filename, bytes, extra = {}) {
+  const form = new FormData()
+  form.append('file', new Blob([bytes], { type: 'application/pdf' }), filename)
+  for (const [k, v] of Object.entries(extra)) form.append(k, String(v))
+  const res = await fetch(`${baseUrl}/student/stages/${stageNo}/documents`, {
+    method: 'POST',
+    headers: userId ? { Authorization: `Bearer ${sign(userId)}` } : {},
+    body: form,
+  })
+  const text = await res.text()
+  return { status: res.status, body: text ? JSON.parse(text) : null }
+}
+
+test('admin configures form deadlines and student sees updated stages', async () => {
+  assert.equal((await jsonReq('GET', '/admin/form-stages', undefined, '4')).status, 403)
+  const list = await jsonReq('GET', '/admin/form-stages', undefined, '1')
+  assert.equal(list.status, 200)
+  assert.equal(list.body.data.length, 5)
+
+  const patch = await jsonReq(
+    'PATCH',
+    '/admin/form-stages/1',
+    { name: 'Form 1 — Proposal Updated', default_deadline: '2031-01-10T10:00:00+07:00' },
+    '1',
+  )
+  assert.equal(patch.status, 200)
+  assert.equal(patch.body.data.name, 'Form 1 — Proposal Updated')
+
+  const studentStages = await jsonReq('GET', '/student/project/stages', undefined, '4')
+  assert.equal(studentStages.status, 200)
+  assert.equal(studentStages.body.data.stages[0].name, 'Form 1 — Proposal Updated')
+  assert.equal(studentStages.body.data.stages[1].locked, true)
+})
+
+test('PDF upload validates %PDF header, enforces max 3 PDFs, versions replacement, and streams with auth', async () => {
+  // Fake exe renamed to .pdf must be rejected and deleted from disk
+  const fake = await uploadReq(1, '4', 'malware.pdf', Buffer.from('MZ\x90\x00fake-exe'))
+  assert.equal(fake.status, 400)
+  assert.equal(fake.body.error.code, 'INVALID_FILE_TYPE')
+  assert.equal((await fs.readdir(tempUploadDir)).length, 0)
+
+  const validPdf = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n')
+  for (let i = 1; i <= 3; i += 1) {
+    const up = await uploadReq(1, '4', `part-${i}.pdf`, validPdf, { doc_type: `form_1_doc_${i}` })
+    assert.equal(up.status, 201)
+    assert.equal(up.body.data.version, 1)
+  }
+
+  // 4th PDF exceeds default limit of 3
+  const fourth = await uploadReq(1, '4', 'part-4.pdf', validPdf, { doc_type: 'form_1_doc_4' })
+  assert.equal(fourth.status, 409)
+  assert.equal(fourth.body.error.code, 'UPLOAD_LIMIT_REACHED')
+
+  // Replacing doc 1 archives previous version and increments version
+  const firstDocId = pool.state.documents[0].id
+  const replaced = await uploadReq(1, '5', 'part-1-v2.pdf', validPdf, {
+    doc_type: 'form_1_doc_1',
+    replace_document_id: firstDocId,
+  })
+  assert.equal(replaced.status, 201)
+  assert.equal(replaced.body.data.version, 2)
+  assert.equal(pool.state.documents[0].status, 'archived')
+
+  const activeDocId = replaced.body.data.id
+  // Outsider student gets 404
+  const outsiderRes = await fetch(`${baseUrl}/documents/${activeDocId}/file`, {
+    headers: { Authorization: `Bearer ${sign('6')}` },
+  })
+  assert.equal(outsiderRes.status, 404)
+
+  // Advisor gets PDF inline with no-store
+  const advisorRes = await fetch(`${baseUrl}/documents/${activeDocId}/file`, {
+    headers: { Authorization: `Bearer ${sign('2')}` },
+  })
+  assert.equal(advisorRes.status, 200)
+  assert.equal(advisorRes.headers.get('content-type'), 'application/pdf')
+  assert.equal(advisorRes.headers.get('cache-control'), 'no-store')
+  assert.match(advisorRes.headers.get('content-disposition'), /^inline;/)
+  const downloadedBytes = Buffer.from(await advisorRes.arrayBuffer())
+  assert.deepEqual(downloadedBytes, validPdf)
+})
+
+test('student draft/submit, advisor review, admin extension, take-down, and change requests work end-to-end', async () => {
+  // Member can save draft, cannot submit
+  assert.equal((await jsonReq('PUT', '/student/stages/1', { data: { abstract: 'Ready' } }, '5')).status, 200)
+  assert.equal((await jsonReq('POST', '/student/stages/1/submit', {}, '5')).status, 403)
+
+  // Leader submits Form 1
+  const sub1 = await jsonReq('POST', '/student/stages/1/submit', {}, '4')
+  assert.equal(sub1.status, 200)
+  assert.equal(sub1.body.data.status, 'submitted')
+
+  // Unassigned staff cannot approve (403)
+  const form1SubId = pool.state.stageSubmissions.find((s) => s.stage_id === '1').id
+  assert.equal((await jsonReq('POST', `/advisor/stages/${form1SubId}/approve`, {}, '3')).status, 403)
+
+  // Advisor approves Form 1 -> unlocks Form 2 (whose default_deadline is in 2020 -> overdue!)
+  assert.equal((await jsonReq('POST', `/advisor/stages/${form1SubId}/approve`, {}, '2')).status, 200)
+
+  // Admin extends Form 2 deadline beyond current 2020 deadline
+  assert.equal(
+    (
+      await jsonReq(
+        'POST',
+        '/admin/groups/10/stages/2/extension',
+        { new_deadline: '2019-01-01T00:00:00Z', reason: 'Too early' },
+        '1',
+      )
+    ).status,
+    400,
+  )
+  const ext = await jsonReq(
+    'POST',
+    '/admin/groups/10/stages/2/extension',
+    { new_deadline: '2032-01-01T00:00:00Z', reason: 'Approved extension' },
+    '1',
+  )
+  assert.equal(ext.status, 201)
+  assert.equal(ext.body.data.stage.overdue, false)
+  assert.equal(ext.body.data.stage.deadline_source, 'extension')
+
+  // Leader submits Forms 2..5 and Advisor approves -> publishes project
+  for (let n = 2; n <= 5; n += 1) {
+    assert.equal((await jsonReq('POST', `/student/stages/${n}/submit`, {}, '4')).status, 200)
+    const sub = pool.state.stageSubmissions.find((s) => s.stage_id === String(n))
+    assert.equal((await jsonReq('POST', `/advisor/stages/${sub.id}/approve`, {}, '2')).status, 200)
+  }
+  assert.equal(pool.state.projects[0].is_published, true)
+
+  // Leader submits revision request, Advisor approves -> unpublishes project
+  const cr = await jsonReq(
+    'POST',
+    '/student/project/change-requests',
+    { reason: 'Fix typo in final report' },
+    '4',
+  )
+  assert.equal(cr.status, 201)
+  const approvedCr = await jsonReq(
+    'POST',
+    `/advisor/change-requests/${cr.body.data.id}/approve`,
+    { note: 'Approved for revision' },
+    '2',
+  )
+  assert.equal(approvedCr.status, 200)
+  assert.equal(pool.state.projects[0].is_published, false)
+
+  // Admin take-down works for published projects
+  pool.state.projects[0].is_published = true
+  const td = await jsonReq(
+    'POST',
+    '/admin/projects/10/take-down',
+    { reason: 'Policy review' },
+    '1',
+  )
+  assert.equal(td.status, 200)
+  assert.equal(pool.state.projects[0].is_published, false)
+})
+
+test('peer review questionnaire restricts self-review and hides raw responses from unassigned staff', async () => {
+  // Self-review rejected
+  assert.equal(
+    (
+      await jsonReq(
+        'POST',
+        '/student/peer-review',
+        { reviewed_user_id: '4', scores: { contribution: 5 }, comments: 'Self' },
+        '4',
+      )
+    ).status,
+    400,
+  )
+
+  // Leader reviews teammate
+  const pr = await jsonReq(
+    'POST',
+    '/student/peer-review',
+    { reviewed_user_id: '5', scores: { contribution: 4 }, comments: 'Solid help' },
+    '4',
+  )
+  assert.equal(pr.status, 201)
+
+  // Unassigned staff sees summary ONLY (no raw responses)
+  const staffView = await jsonReq('GET', '/advisor/groups/10/peer-review', undefined, '3')
+  assert.equal(staffView.status, 200)
+  assert.equal(staffView.body.data.responses, undefined)
+  assert.equal(
+    staffView.body.data.summary.find((m) => m.user_id === '5').overall_average,
+    4,
+  )
+
+  // Assigned advisor and Admin see summary + raw responses
+  const advisorView = await jsonReq('GET', '/advisor/groups/10/peer-review', undefined, '2')
+  assert.equal(advisorView.status, 200)
+  assert.equal(advisorView.body.data.responses.length, 1)
+
+  const adminView = await jsonReq('GET', '/admin/groups/10/peer-review', undefined, '1')
+  assert.equal(adminView.status, 200)
+  assert.equal(adminView.body.data.responses.length, 1)
+})

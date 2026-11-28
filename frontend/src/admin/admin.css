@@ -388,6 +388,9 @@
   color: var(--ink);
   box-shadow: 0 20px 60px #28282830;
 }
+.admin-dialog:has(.admin-group-detail) {
+  width: min(100% - 32px, 760px);
+}
 .admin-dialog::backdrop {
   background: #28282880;
 }
@@ -465,6 +468,116 @@
 }
 .admin-limits-table {
   min-width: 620px;
+}
+.admin-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.admin-dialog .admin-link-button,
+.admin-page .admin-link-button {
+  min-height: auto;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--blue);
+  font-size: 13px;
+  text-decoration: underline;
+}
+.admin-criteria-list {
+  display: grid;
+  gap: 12px;
+}
+.admin-criterion-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--wash);
+}
+.admin-stage-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.admin-status-label.is-late {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 45%, var(--line));
+  background: color-mix(in srgb, var(--red) 7%, var(--paper));
+}
+.admin-group-detail {
+  display: grid;
+  gap: 16px;
+}
+.admin-group-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.admin-group-members {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--wash);
+  font-size: 14px;
+}
+.admin-stage-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.admin-late-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-start: 6px;
+  border-radius: 999px;
+  background: var(--red);
+}
+.admin-stage-panel {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+}
+.admin-stage-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  padding: 12px;
+  border-radius: 4px;
+  background: var(--wash);
+  font-size: 14px;
+}
+.admin-subsection {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.admin-doc-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-doc-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--wash);
 }
 .admin-limits-table .admin-unit-input {
   max-width: 120px;

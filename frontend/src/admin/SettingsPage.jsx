@@ -92,6 +92,66 @@ function TotalLimitModal({ currentTotal, documentLimits, onClose, onSaved }) {
   )
 }
 
+function MaxPdfsModal({ currentMax, onClose, onSaved }) {
+  const [maxInput, setMaxInput] = useState(String(currentMax ?? 3))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+
+  async function submit(event) {
+    event.preventDefault()
+    const parsed = Number(maxInput)
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 20) {
+      setError(new Error('Masukkan angka bulat antara 1 dan 20 PDF per form.'))
+      return
+    }
+    if (parsed === currentMax) {
+      onClose()
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await adminRequest('/admin/settings', {
+        method: 'PATCH',
+        body: { max_pdfs_per_form: parsed },
+      })
+      onSaved(result.data, 'Batas jumlah PDF per form diperbarui.')
+    } catch (failure) {
+      setError(failure)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title="Ubah batas PDF per form" busy={busy} onClose={onClose}>
+      <form className="admin-form" onSubmit={submit}>
+        <Notice error={error} />
+        <div>
+          <label htmlFor="modal-max-pdfs">Maksimal PDF per form</label>
+          <div className="admin-unit-input">
+            <input
+              id="modal-max-pdfs"
+              type="number"
+              min={1}
+              max={20}
+              required
+              value={maxInput}
+              onChange={(event) => {
+                setError(null)
+                setMaxInput(event.target.value)
+              }}
+            />
+            <span>PDF</span>
+          </div>
+          <p className="admin-help">Default sistem adalah 3 PDF per form.</p>
+        </div>
+        <FormActions busy={busy} onCancel={onClose} />
+      </form>
+    </Modal>
+  )
+}
+
 function DocumentLimitModal({
   type,
   limit,
@@ -218,12 +278,14 @@ function DocumentLimitModal({
 function SettingsView({ initial }) {
   const [settings, setSettings] = useState(initial)
   const [editingTotal, setEditingTotal] = useState(false)
+  const [editingMaxPdfs, setEditingMaxPdfs] = useState(false)
   const [editingDoc, setEditingDoc] = useState(null)
   const [message, setMessage] = useState('')
 
   function handleSaved(updatedSettings, text) {
     setSettings(updatedSettings)
     setEditingTotal(false)
+    setEditingMaxPdfs(false)
     setEditingDoc(null)
     setMessage(text)
   }
@@ -249,6 +311,27 @@ function SettingsView({ initial }) {
             onClick={() => {
               setMessage('')
               setEditingTotal(true)
+            }}
+          >
+            Ubah
+          </button>
+        </div>
+      </div>
+
+      <div className="admin-total-limit">
+        <div>
+          <strong>Maksimal jumlah PDF per form</strong>
+          <p className="admin-help">Berlaku untuk pengumpulan form mahasiswa.</p>
+        </div>
+        <div className="admin-total-actions">
+          <strong className="admin-total-value">
+            {settings.max_pdfs_per_form ?? 3} PDF
+          </strong>
+          <button
+            type="button"
+            onClick={() => {
+              setMessage('')
+              setEditingMaxPdfs(true)
             }}
           >
             Ubah
@@ -315,6 +398,14 @@ function SettingsView({ initial }) {
           currentTotal={settings.total_project_mb}
           documentLimits={settings.document_limits}
           onClose={() => setEditingTotal(false)}
+          onSaved={handleSaved}
+        />
+      )}
+
+      {editingMaxPdfs && (
+        <MaxPdfsModal
+          currentMax={settings.max_pdfs_per_form ?? 3}
+          onClose={() => setEditingMaxPdfs(false)}
           onSaved={handleSaved}
         />
       )}

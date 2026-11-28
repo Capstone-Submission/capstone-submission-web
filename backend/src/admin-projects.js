@@ -51,7 +51,9 @@ export function adminProjectsRouter(pool) {
 
   async function changeStatus(request, response) {
     const id = parse(idSchema, request.params.id)
-    const unpublish = request.route.path.endsWith('/unpublish')
+    const unpublish =
+      request.route.path.endsWith('/unpublish') ||
+      request.route.path.endsWith('/take-down')
     const input = parse(
       unpublish
         ? z.strictObject({ reason: reasonSchema })
@@ -111,6 +113,7 @@ export function adminProjectsRouter(pool) {
   }
   router.patch('/projects/:id/status', changeStatus)
   router.post('/projects/:id/unpublish', changeStatus)
+  router.post('/projects/:id/take-down', changeStatus)
 
   router.get('/projects/:id/history', async (request, response) => {
     const id = parse(idSchema, request.params.id)

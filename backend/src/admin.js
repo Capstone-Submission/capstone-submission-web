@@ -5,6 +5,9 @@ import { transaction, audit } from './db.js'
 import { usersRouter } from './users.js'
 import { masterDataRouter } from './master-data.js'
 import { settingsRouter } from './settings.js'
+import { formStagesRouter } from './form-stages.js'
+import { adminGroupsRouter } from './admin-groups.js'
+import { adminPeerReviewRouter } from './peer-review.js'
 import { HttpError } from './errors.js'
 import {
   idSchema,
@@ -41,6 +44,9 @@ export function adminRouter({ pool, config, campusFetch }) {
   router.use(usersRouter({ pool, config, campusFetch }))
   router.use(masterDataRouter(pool))
   router.use(settingsRouter(pool))
+  router.use(formStagesRouter(pool))
+  router.use(adminGroupsRouter(pool))
+  router.use(adminPeerReviewRouter(pool))
   router.use(adminProjectsRouter(pool))
 
   router.patch('/projects/:id/advisor', async (request, response) => {

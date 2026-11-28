@@ -6,6 +6,9 @@ import { rateLimit } from 'express-rate-limit'
 import { publicRouter } from './public.js'
 import { adminRouter } from './admin.js'
 import { authRouter } from './auth.js'
+import { studentRouter } from './student.js'
+import { advisorRouter } from './advisor.js'
+import { documentsDeliveryRouter } from './documents.js'
 import { HttpError, errorHandler } from './errors.js'
 
 export function createApp({ pool, config, campusFetch = fetch }) {
@@ -31,6 +34,9 @@ export function createApp({ pool, config, campusFetch = fetch }) {
   })
   app.use('/api/auth', authRouter(pool, config.jwtSecret))
   app.use('/api/public', publicRouter(pool))
+  app.use('/api/student', studentRouter({ pool, config }))
+  app.use('/api/advisor', advisorRouter({ pool, config }))
+  app.use('/api/documents', documentsDeliveryRouter({ pool, config }))
   app.use('/api/admin', adminRouter({ pool, config, campusFetch }))
   app.use(() => {
     throw new HttpError(

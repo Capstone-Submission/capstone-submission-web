@@ -32,6 +32,7 @@ const fileLimit = z.strictObject({
 const settingsPatch = z
   .strictObject({
     total_project_mb: z.number().int().positive().max(10240).optional(),
+    max_pdfs_per_form: z.number().int().min(1).max(20).optional(),
     document_limits: z
       .partialRecord(documentTypes, fileLimit)
       .refine(
@@ -45,6 +46,13 @@ const settingsPatch = z
     'Provide at least one setting.',
   )
 
+function normalizeSettings(value) {
+  return {
+    max_pdfs_per_form: 3,
+    ...value,
+  }
+}
+
 export function settingsRouter(pool) {
   const router = Router()
 
@@ -53,18 +61,23 @@ export function settingsRouter(pool) {
       'SELECT value, updated_at FROM system_settings WHERE id = 1',
     )
     response.json({
-      data: { ...requireRow({ rows }).value, updated_at: rows[0].updated_at },
+      data: {
+        ...normalizeSettings(requireRow({ rows }).value),
+        updated_at: rows[0].updated_at,
+      },
     })
   })
 
   router.patch('/settings', async (request, response) => {
     const patch = parse(settingsPatch, request.body)
     const result = await transaction(pool, async (client) => {
-      const before = requireRow(
-        await client.query(
-          'SELECT value FROM system_settings WHERE id = 1 FOR UPDATE',
-        ),
-      ).value
+      const before = normalizeSettings(
+        requireRow(
+          await client.query(
+            'SELECT value FROM system_settings WHERE id = 1 FOR UPDATE',
+          ),
+        ).value,
+      )
       const after = {
         ...before,
         ...patch,
