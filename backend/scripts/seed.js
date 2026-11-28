@@ -212,6 +212,25 @@ export async function seed(pool, password = 'CapstoneDemo123!') {
       stages.push(result.rows[0].id)
     }
 
+    const periodOffsets = [
+      [14, -3, 21, 28, 35],
+      [30, 45, 60, 75, 90],
+      [120, 135, 150, 165, 180],
+    ]
+    for (const [periodIndex, periodId] of periods.entries()) {
+      const offsets = periodOffsets[periodIndex] || periodOffsets[0]
+      for (const [stageIndex, stageId] of stages.entries()) {
+        const deadline = new Date(Date.now() + offsets[stageIndex] * 86400000)
+        await client.query(
+          `INSERT INTO period_form_deadlines (
+            period_id, stage_id, deadline, is_active, late_penalty_percent
+          ) VALUES ($1, $2, $3, TRUE, 5)
+          ON CONFLICT (period_id, stage_id) DO NOTHING`,
+          [periodId, stageId, deadline],
+        )
+      }
+    }
+
     const projects = {}
     for (const [index, sample] of projectSamples.entries()) {
       const title = `[DEMO] ${sample.title}`
@@ -288,26 +307,41 @@ export async function seed(pool, password = 'CapstoneDemo123!') {
       {
         key: 'contribution',
         label: 'Kontribusi teknis & penyelesaian tugas',
+        type: 'rating',
         min_score: 1,
         max_score: 5,
+        required: true,
       },
       {
         key: 'collaboration',
         label: 'Kerja sama tim & komunikasi',
+        type: 'rating',
         min_score: 1,
         max_score: 5,
+        required: true,
       },
       {
         key: 'reliability',
         label: 'Ketepatan waktu & tanggung jawab',
+        type: 'rating',
         min_score: 1,
         max_score: 5,
+        required: true,
       },
       {
         key: 'initiative',
         label: 'Inisiatif & pemecahan masalah',
+        type: 'rating',
         min_score: 1,
         max_score: 5,
+        required: true,
+      },
+      {
+        key: 'team_feedback',
+        label: 'Catatan & masukan kontribusi untuk rekan tim (Essay)',
+        type: 'essay',
+        required: false,
+        max_length: 1000,
       },
     ]
     await client.query(

@@ -69,6 +69,7 @@ async function makeProject({ advisorKey = 'DUMMY-STAFF-1' } = {}) {
 
 // Reset every form to: announced, no deadline, 5% penalty. Then apply overrides.
 async function configureStages({ deadlines = {}, inactive = [] } = {}) {
+  await pool.query('DELETE FROM period_form_deadlines')
   await pool.query(
     'UPDATE form_stages SET is_active = TRUE, default_deadline = NULL, late_penalty_percent = 5',
   )

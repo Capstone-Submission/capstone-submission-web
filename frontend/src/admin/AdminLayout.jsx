@@ -5,9 +5,7 @@ import './admin.css'
 
 const sections = [
   ['users', 'Pengguna'],
-  ['groups', 'Grup'],
-  ['projects', 'Proyek'],
-  ['form-stages', 'Form Deadlines'],
+  ['projects', 'Grup & Proyek'],
   ['categories', 'Kategori'],
   ['study-programs', 'Program studi'],
   ['periods', 'Periode'],

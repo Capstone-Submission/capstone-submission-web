@@ -87,8 +87,14 @@ export function adminGroupsRouter(pool) {
         }
 
         const stageRes = await client.query(
-          'SELECT id, stage_no, default_deadline FROM form_stages WHERE stage_no = $1',
-          [stageNo],
+          `SELECT fs.id, fs.stage_no,
+            CASE WHEN pfd.id IS NOT NULL THEN pfd.deadline ELSE fs.default_deadline END AS default_deadline
+          FROM form_stages fs
+          JOIN projects p ON p.id = $1
+          LEFT JOIN period_form_deadlines pfd
+            ON pfd.period_id = p.period_id AND pfd.stage_id = fs.id
+          WHERE fs.stage_no = $2`,
+          [projectId, stageNo],
         )
         const stage = stageRes.rows[0]
         if (!stage) {
