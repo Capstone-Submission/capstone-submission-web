@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { formatWibDate } from '../admin/wib.js'
+import { getStageActivity } from './activity.js'
 import { statusLabels } from './labels.js'
 
 export function Status({ value }) {
@@ -85,26 +86,28 @@ export function ProjectTeam({ project }) {
 }
 
 export function StageActivity({ stage }) {
+  const activity = getStageActivity(stage)
   return (
     <section className="wf-panel">
       <h2>Catatan dan riwayat</h2>
       {stage.comments.length === 0 && stage.history.length === 0 ? (
         <p className="wf-muted">Belum ada aktivitas pada form ini.</p>
       ) : null}
-      {stage.comments.map((comment) => (
-        <article className="wf-activity" key={`c${comment.id}`}>
-          <strong>{comment.author_name}</strong>
-          <time>{formatWibDate(comment.created_at)}</time>
-          <p>{comment.body}</p>
-        </article>
-      ))}
-      {stage.history.map((entry) => (
-        <article className="wf-activity" key={`h${entry.id}`}>
-          <strong>{statusLabels[entry.to_status] || entry.to_status}</strong>
-          <time>{formatWibDate(entry.created_at)}</time>
+      {activity.map(({ type, item }) => (
+        <article
+          className="wf-activity"
+          key={`${type === 'comment' ? 'c' : 'h'}${item.id}`}
+        >
+          <strong>
+            {type === 'comment'
+              ? item.author_name
+              : statusLabels[item.to_status] || item.to_status}
+          </strong>
+          <time>{formatWibDate(item.created_at)}</time>
           <p>
-            {entry.changed_by_name}
-            {entry.note ? `: ${entry.note}` : ''}
+            {type === 'comment'
+              ? item.body
+              : `${item.changed_by_name}${item.note ? `: ${item.note}` : ''}`}
           </p>
         </article>
       ))}
