@@ -2,6 +2,30 @@
 
 Backend Express untuk grup Public dan Admin pada Development Plan. Branch ini memakai skema `database/database.sql` dari `develop`, dengan migrasi tambahan yang tersimpan di `database/migrations`.
 
+## Integrasi frontend Student dan Advisor
+
+Halaman dan cara mencoba tersedia di [panduan frontend](../frontend/README.md). Kontrak workflow yang dipakai:
+
+| Endpoint (prefix `/api`)                              | Pemakaian                                                                         |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `GET /student/project`                                | Metadata kelompok dan `my_membership`                                             |
+| `GET /student/project/stages`                         | Lima form, dokumen aktif/arsip, komentar, riwayat, checklist, dan `upload_limits` |
+| `PUT /student/stages/:stageNo`                        | Draft: `data.summary`, nama tim/ringkasan proyek, tautan video                    |
+| `POST /student/stages/:stageNo/documents`             | Multipart `file`, `doc_type`, opsional `replace_document_id`                      |
+| `POST /student/stages/:stageNo/submit`                | Pengumpulan oleh ketua; dokumen wajib diperiksa di server                         |
+| `GET /documents/:id/file`                             | PDF melalui Bearer token dan izin kelompok/role                                   |
+| `GET /advisor/groups`                                 | Daftar dengan `scope=mine/all`, keyword, status, periode, dan pagination          |
+| `GET /advisor/groups/:projectId`                      | Detail workflow, `capabilities`, checklist, dan batas upload                      |
+| `POST /advisor/stages/:submissionId/approve`          | Persetujuan Advisor yang ditugaskan atau Admin                                    |
+| `POST /advisor/stages/:submissionId/request-revision` | Revisi dengan `note` wajib                                                        |
+| `POST /advisor/stages/:submissionId/comments`         | Komentar form                                                                     |
+
+Form 1 sampai 4 memerlukan setidaknya satu PDF aktif. Form 5 memerlukan sepuluh jenis dokumen sesuai BRD, dengan Individual Report untuk setiap anggota. Kekurangan menghasilkan `409 DOCUMENTS_INCOMPLETE` beserta daftar dokumen yang kurang. File berstatus arsip atau terdeteksi infected tidak memenuhi checklist.
+
+`max_pdfs_per_form` berlaku pada Form 1 sampai 4. Form 5 memakai satu file aktif per jenis, atau per anggota untuk Individual Report. Penggantian harus memakai jenis yang sama dan laporan individu hanya dapat diganti oleh pemiliknya. File duplikat tanpa penggantian menghasilkan `409 DOCUMENT_ALREADY_EXISTS`. Batas ukuran Admin, batas keras 100 MB per upload, dan kuota total proyek tetap berlaku. Jika penggantian gagal, file lama tetap aktif dan file baru dibersihkan.
+
+Setiap stage detail sekarang memuat `checklist: { items, complete, completed_count, required_count }`. `upload_limits` memuat `max_pdfs_per_form`, `total_project_mb`, `max_upload_mb`, dan `document_limits`. Frontend tidak perlu mengakses pengaturan Admin untuk menampilkan batas yang berlaku.
+
 ## Menjalankan secara lokal
 
 Jalankan dari root proyek dengan Node.js 22 atau lebih baru dan Docker Desktop.
@@ -57,25 +81,25 @@ Error memakai HTTP status dan `{ "message": "...", "error": { "code": "...", "me
 
 ## Endpoint Public
 
-| Method | Path | Fungsi |
-| --- | --- | --- |
-| GET | `/api/public/projects` | Katalog proyek yang `is_published = true` |
-| GET | `/api/public/projects/:id` | Detail satu proyek terbit |
-| GET | `/api/public/categories` | Kategori aktif |
-| GET | `/api/public/study-programs` | Daftar program studi |
-| GET | `/api/public/periods` | Daftar periode untuk filter katalog |
-| GET | `/api/public/projects/:id/comments` | Komentar yang terlihat pada proyek terbit, dengan pagination |
+| Method | Path                                | Fungsi                                                       |
+| ------ | ----------------------------------- | ------------------------------------------------------------ |
+| GET    | `/api/public/projects`              | Katalog proyek yang `is_published = true`                    |
+| GET    | `/api/public/projects/:id`          | Detail satu proyek terbit                                    |
+| GET    | `/api/public/categories`            | Kategori aktif                                               |
+| GET    | `/api/public/study-programs`        | Daftar program studi                                         |
+| GET    | `/api/public/periods`               | Daftar periode untuk filter katalog                          |
+| GET    | `/api/public/projects/:id/comments` | Komentar yang terlihat pada proyek terbit, dengan pagination |
 
 Parameter katalog dapat digabungkan.
 
-| Parameter | Contoh | Perilaku |
-| --- | --- | --- |
-| `keyword` | `sensor` | Pencarian judul dan overview, tanpa membedakan huruf besar dan kecil |
-| `study_program_id` | `1` | Cocok jika salah satu anggota memiliki program studi ini |
-| `category_id` | `1` | Satu kategori |
-| `category_ids` | `1,3` | Satu atau lebih kategori, cocok dengan salah satunya |
-| `period_id` | `1` | Satu periode akademik |
-| `page`, `limit` | `1`, `20` | Pagination |
+| Parameter          | Contoh    | Perilaku                                                             |
+| ------------------ | --------- | -------------------------------------------------------------------- |
+| `keyword`          | `sensor`  | Pencarian judul dan overview, tanpa membedakan huruf besar dan kecil |
+| `study_program_id` | `1`       | Cocok jika salah satu anggota memiliki program studi ini             |
+| `category_id`      | `1`       | Satu kategori                                                        |
+| `category_ids`     | `1,3`     | Satu atau lebih kategori, cocok dengan salah satunya                 |
+| `period_id`        | `1`       | Satu periode akademik                                                |
+| `page`, `limit`    | `1`, `20` | Pagination                                                           |
 
 `category_ids` juga menerima parameter berulang seperti `category_ids=1&category_ids=3`. Wildcard `%` dan `_` pada keyword diperlakukan sebagai teks biasa. Katalog berurutan dari proyek terbaru. Setiap proyek hanya muncul sekali walau cocok dengan beberapa anggota atau kategori.
 
@@ -83,31 +107,31 @@ Respons proyek berisi `id`, `title`, `overview`, `team_name`, `thumbnail_url`, `
 
 ## Endpoint Admin
 
-| Method | Path | Body atau parameter |
-| --- | --- | --- |
-| GET | `/api/admin/users` | `page`, `limit`, `keyword`, `role`, `is_active` opsional |
-| GET | `/api/admin/session` | Validasi sesi dan identitas Super Admin |
-| GET | `/api/admin/lookups` | Staff aktif untuk pilihan advisor |
-| POST | `/api/admin/users` | `student_staff_id`, `name`, `role`, `password`, `study_program_id`, `email` opsional |
-| PATCH | `/api/admin/users/:id` | `name`, `role`, `study_program_id`, `email`, `is_active` |
-| POST | `/api/admin/users/import` | `{ "students": [...] }`, `{ "csv": "..." }`, atau raw `text/csv` |
-| POST | `/api/admin/users/sync` | Mengambil data dari `CAMPUS_API_URL` yang dikonfigurasi server |
-| POST | `/api/admin/users/:id/reset-password` | `{ "new_password": "..." }` |
-| PATCH | `/api/admin/projects/:id/advisor` | `{ "advisor_id": "..." }`, harus staff aktif |
-| GET | `/api/admin/projects` | Daftar seluruh proyek dengan filter `keyword`, `status`, `page`, `limit` |
-| PATCH | `/api/admin/projects/:id/status` | Override status, dengan `status` dan `reason` |
-| POST | `/api/admin/projects/:id/unpublish` | Batalkan publikasi, dengan `reason` |
-| GET | `/api/admin/projects/:id/history` | Riwayat administrasi status dan advisor |
-| GET | `/api/admin/comments` | Daftar komentar, filter `is_hidden`, pagination |
-| PATCH | `/api/admin/comments/:id` | Ubah visibilitas dengan `{ "is_hidden": true }` |
-| GET, POST | `/api/admin/categories` | POST menerima `name`, `is_active` opsional |
-| GET, PATCH, PUT, DELETE | `/api/admin/categories/:id` | DELETE menonaktifkan kategori dan mempertahankan relasi proyek |
-| GET, POST | `/api/admin/study-programs` | POST menerima `name` |
-| GET, PATCH, PUT, DELETE | `/api/admin/study-programs/:id` | Penghapusan yang masih direferensikan menghasilkan 409 |
-| GET, POST | `/api/admin/periods` | POST menerima `academic_year`, `semester` |
-| GET, PATCH, PUT, DELETE | `/api/admin/periods/:id` | `academic_year` seperti `2026/2027`, semester 1 atau 2 |
-| GET, PATCH | `/api/admin/settings` | Batas total proyek dan tipe/batas setiap dokumen |
-| GET | `/api/admin/audit-logs` | `page`, `limit`, `user_id`, `action` opsional |
+| Method                  | Path                                  | Body atau parameter                                                                  |
+| ----------------------- | ------------------------------------- | ------------------------------------------------------------------------------------ |
+| GET                     | `/api/admin/users`                    | `page`, `limit`, `keyword`, `role`, `is_active` opsional                             |
+| GET                     | `/api/admin/session`                  | Validasi sesi dan identitas Super Admin                                              |
+| GET                     | `/api/admin/lookups`                  | Staff aktif untuk pilihan advisor                                                    |
+| POST                    | `/api/admin/users`                    | `student_staff_id`, `name`, `role`, `password`, `study_program_id`, `email` opsional |
+| PATCH                   | `/api/admin/users/:id`                | `name`, `role`, `study_program_id`, `email`, `is_active`                             |
+| POST                    | `/api/admin/users/import`             | `{ "students": [...] }`, `{ "csv": "..." }`, atau raw `text/csv`                     |
+| POST                    | `/api/admin/users/sync`               | Mengambil data dari `CAMPUS_API_URL` yang dikonfigurasi server                       |
+| POST                    | `/api/admin/users/:id/reset-password` | `{ "new_password": "..." }`                                                          |
+| PATCH                   | `/api/admin/projects/:id/advisor`     | `{ "advisor_id": "..." }`, harus staff aktif                                         |
+| GET                     | `/api/admin/projects`                 | Daftar seluruh proyek dengan filter `keyword`, `status`, `page`, `limit`             |
+| PATCH                   | `/api/admin/projects/:id/status`      | Override status, dengan `status` dan `reason`                                        |
+| POST                    | `/api/admin/projects/:id/unpublish`   | Batalkan publikasi, dengan `reason`                                                  |
+| GET                     | `/api/admin/projects/:id/history`     | Riwayat administrasi status dan advisor                                              |
+| GET                     | `/api/admin/comments`                 | Daftar komentar, filter `is_hidden`, pagination                                      |
+| PATCH                   | `/api/admin/comments/:id`             | Ubah visibilitas dengan `{ "is_hidden": true }`                                      |
+| GET, POST               | `/api/admin/categories`               | POST menerima `name`, `is_active` opsional                                           |
+| GET, PATCH, PUT, DELETE | `/api/admin/categories/:id`           | DELETE menonaktifkan kategori dan mempertahankan relasi proyek                       |
+| GET, POST               | `/api/admin/study-programs`           | POST menerima `name`                                                                 |
+| GET, PATCH, PUT, DELETE | `/api/admin/study-programs/:id`       | Penghapusan yang masih direferensikan menghasilkan 409                               |
+| GET, POST               | `/api/admin/periods`                  | POST menerima `academic_year`, `semester`                                            |
+| GET, PATCH, PUT, DELETE | `/api/admin/periods/:id`              | `academic_year` seperti `2026/2027`, semester 1 atau 2                               |
+| GET, PATCH              | `/api/admin/settings`                 | Batas total proyek dan tipe/batas setiap dokumen                                     |
+| GET                     | `/api/admin/audit-logs`               | `page`, `limit`, `user_id`, `action` opsional                                        |
 
 Role yang diterima adalah `student`, `staff`, dan `super_admin`. Akun student membutuhkan `study_program_id`. Password minimal delapan karakter dan maksimal 72 byte UTF-8 karena batas bcrypt. PATCH membutuhkan setidaknya satu field. Field yang tidak dikenal ditolak. Semua mutasi Admin menulis audit dalam transaksi yang sama dengan perubahan data.
 

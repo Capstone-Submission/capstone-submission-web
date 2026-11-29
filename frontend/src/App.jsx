@@ -7,15 +7,9 @@ import {
   useNavigate,
 } from 'react-router-dom'
 import { apiRequest } from './api.js'
+import { clearSession, homeForRole, logout, restoreSession } from './session.js'
+import useSession from './useSession.js'
 import './App.css'
-
-function getStoredUser() {
-  try {
-    return JSON.parse(localStorage.getItem('auth_user') || 'null')
-  } catch {
-    return null
-  }
-}
 
 function ChangePasswordModal({ onClose, onChanged }) {
   const dialog = useRef(null)
@@ -173,32 +167,37 @@ export default function App() {
   const navigate = useNavigate()
   const previousPath = useRef(pathname)
   const main = useRef(null)
-  const [, setAuthVersion] = useState(0)
+  const [logoutError, setLogoutError] = useState('')
+  const [loggingOut, setLoggingOut] = useState(false)
   const [changingPassword, setChangingPassword] = useState(false)
-  const user = getStoredUser()
+  const { user } = useSession()
   const adminPage = pathname.startsWith('/admin')
+  const workspace = /^\/(student|advisor)(\/|$)/.test(pathname)
+  useEffect(() => {
+    void restoreSession()
+  }, [])
 
   async function handleLogout() {
+    setLoggingOut(true)
+    setLogoutError('')
     try {
-      await apiRequest('/auth/logout', { method: 'POST' })
+      await logout()
+      navigate('/login', { replace: true })
     } catch {
-      // Clear local session even if token already expired.
+      setLogoutError('Log out belum berhasil. Periksa koneksi dan coba lagi.')
     } finally {
-      localStorage.removeItem('auth_user')
-      localStorage.removeItem('auth_token')
-      setAuthVersion((version) => version + 1)
-      navigate(adminPage ? '/login' : '/', { replace: true })
+      setLoggingOut(false)
     }
   }
 
   function handlePasswordChanged() {
-    localStorage.removeItem('auth_user')
-    localStorage.removeItem('auth_token')
-    setAuthVersion((version) => version + 1)
+    clearSession()
     setChangingPassword(false)
     navigate('/login', {
       replace: true,
-      state: { notice: 'Password updated. Please log in with your new password.' },
+      state: {
+        notice: 'Password updated. Please log in with your new password.',
+      },
     })
   }
 
@@ -236,12 +235,16 @@ export default function App() {
               </Link>
             ) : user ? (
               <>
-                {user.role === 'super_admin' && (
+                {user.role && (
                   <Link
                     className="masthead-action"
-                    to={adminPage ? '/' : '/admin/users'}
+                    to={adminPage || workspace ? '/' : homeForRole(user.role)}
                   >
-                    {adminPage ? 'Katalog' : 'Super Admin'}
+                    {adminPage || workspace
+                      ? 'Katalog'
+                      : user.role === 'super_admin'
+                        ? 'Super Admin'
+                        : 'Dashboard'}
                   </Link>
                 )}
                 <span className="masthead-user">
@@ -258,8 +261,9 @@ export default function App() {
                   className="masthead-action"
                   type="button"
                   onClick={handleLogout}
+                  disabled={loggingOut}
                 >
-                  Log out
+                  {loggingOut ? 'Logging out…' : 'Log out'}
                 </button>
               </>
             ) : (
@@ -272,10 +276,15 @@ export default function App() {
       </header>
       <main
         ref={main}
-        className={`container catalog${adminPage ? ' admin-catalog' : ''}`}
+        className={`container catalog${adminPage ? ' admin-catalog' : ''}${workspace ? ' workspace-catalog' : ''}`}
         id="katalog"
         tabIndex={-1}
       >
+        {logoutError && (
+          <p className="login-alert" role="alert">
+            {logoutError}
+          </p>
+        )}
         <Outlet context={filters} />
       </main>
       {pathname !== '/login' && (

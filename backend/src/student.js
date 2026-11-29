@@ -4,11 +4,11 @@ import { audit, transaction } from './db.js'
 import { HttpError } from './errors.js'
 import { loadProjectAccess, requireRole } from './permissions.js'
 import { STAGE_ACTION, transitionStage } from './stage-engine.js'
-import { loadProjectSummary, loadProjectWorkflowDetail } from './group-details.js'
 import {
-  createPdfUploadMiddleware,
-  saveStagePdfUpload,
-} from './documents.js'
+  loadProjectSummary,
+  loadProjectWorkflowDetail,
+} from './group-details.js'
+import { createPdfUploadMiddleware, saveStagePdfUpload } from './documents.js'
 import {
   loadStudentPeerReviewState,
   submitStudentPeerReview,
@@ -100,6 +100,7 @@ export function studentRouter({ pool, config }) {
         },
         stages: detail.stages,
         change_requests: detail.change_requests,
+        upload_limits: detail.upload_limits,
       },
     })
   })
@@ -163,6 +164,31 @@ export function studentRouter({ pool, config }) {
     const input = parse(submitSchema, request.body)
     const membership = await resolveStudentProject(pool, request.user.id)
 
+    if (!membership.isLeader) {
+      throw new HttpError(
+        403,
+        'FORBIDDEN',
+        'Only the group leader can submit a form.',
+      )
+    }
+    const detail = await loadProjectWorkflowDetail(pool, membership.projectId)
+    const stage = detail.stages.find((item) => item.stage_no === stageNo)
+    if (stage?.can_submit && !stage.checklist.complete) {
+      throw new HttpError(
+        409,
+        'DOCUMENTS_INCOMPLETE',
+        'Upload all required documents before submitting this form.',
+        stage.checklist.items
+          .filter((item) => !item.complete)
+          .map((item) => ({
+            field: item.doc_type,
+            message: item.member_name
+              ? `Missing individual report for ${item.member_name}.`
+              : 'Required PDF is missing.',
+          })),
+      )
+    }
+
     const updated = await transitionStage(pool, {
       projectId: membership.projectId,
       stageNo,
@@ -181,13 +207,19 @@ export function studentRouter({ pool, config }) {
 
   router.post(
     '/stages/:stageNo/documents',
+    async (request, response, next) => {
+      request.studentStageNo = parse(stageNoSchema, request.params.stageNo)
+      request.studentMembership = await resolveStudentProject(
+        pool,
+        request.user.id,
+      )
+      next()
+    },
     uploadPdf,
     async (request, response) => {
-      const stageNo = parse(stageNoSchema, request.params.stageNo)
-      const membership = await resolveStudentProject(pool, request.user.id)
       const document = await saveStagePdfUpload(pool, config.uploadDir, {
-        projectId: membership.projectId,
-        stageNo,
+        projectId: request.studentMembership.projectId,
+        stageNo: request.studentStageNo,
         actor: request.user,
         file: request.file,
         body: request.body,

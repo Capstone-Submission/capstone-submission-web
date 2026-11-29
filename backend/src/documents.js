@@ -12,6 +12,7 @@ import { requireAuth } from './auth.js'
 import { loadProjectAccess } from './permissions.js'
 import { loadStageStates, STAGE_STATUS } from './stage-engine.js'
 import { idSchema, parse } from './validation.js'
+import { FINAL_DOCUMENT_TYPES } from './document-checklist.js'
 
 const PDF_MAGIC = Buffer.from('%PDF-')
 const MAX_UPLOAD_HARD_LIMIT_BYTES = 100 * 1024 * 1024
@@ -115,16 +116,31 @@ export async function saveStagePdfUpload(
   { projectId, stageNo, actor, file, body, now = new Date() },
 ) {
   if (!file) {
-    throw new HttpError(400, 'FILE_REQUIRED', 'Attach a PDF file in the "file" field.')
+    throw new HttpError(
+      400,
+      'FILE_REQUIRED',
+      'Attach a PDF file in the "file" field.',
+    )
   }
 
   try {
     if (!Number.isInteger(stageNo) || stageNo < 1 || stageNo > 5) {
-      throw new HttpError(400, 'INVALID_STAGE', 'Form number must be between 1 and 5.')
+      throw new HttpError(
+        400,
+        'INVALID_STAGE',
+        'Form number must be between 1 and 5.',
+      )
     }
 
     const input = parse(uploadBodySchema, body || {})
     const docType = input.doc_type || `form_${stageNo}`
+    if (stageNo === 5 && !FINAL_DOCUMENT_TYPES.includes(docType)) {
+      throw new HttpError(
+        400,
+        'INVALID_DOCUMENT_TYPE',
+        'Choose one of the ten final document types for Form 5.',
+      )
+    }
 
     const extension = path.extname(file.originalname || '').toLowerCase()
     if (extension && extension !== '.pdf' && stageNo <= 4) {
@@ -145,7 +161,9 @@ export async function saveStagePdfUpload(
     }
 
     const resolvedDir = resolveUploadDir(uploadDir)
-    const relativeFilePath = path.relative(resolvedDir, file.path).replace(/\\/g, '/')
+    const relativeFilePath = path
+      .relative(resolvedDir, file.path)
+      .replace(/\\/g, '/')
 
     return await transaction(pool, async (client) => {
       const locked = await client.query(
@@ -204,7 +222,16 @@ export async function saveStagePdfUpload(
       const totalProjectBytes =
         Number(settings.total_project_mb ?? 300) * 1024 * 1024
       const docRule = settings.document_limits?.[docType]
-      const maxFileMb = Number(docRule?.max_mb ?? settings.total_project_mb ?? 50)
+      const maxFileMb = Number(
+        docRule?.max_mb ?? settings.total_project_mb ?? 50,
+      )
+      if (docRule && !docRule.extensions.includes('pdf')) {
+        throw new HttpError(
+          400,
+          'INVALID_FILE_TYPE',
+          'PDF uploads for this document type are disabled by the administrator.',
+        )
+      }
       if (inspection.size > maxFileMb * 1024 * 1024) {
         throw new HttpError(
           413,
@@ -226,10 +253,9 @@ export async function saveStagePdfUpload(
         )
       ).rows[0]
 
-      let replacedSize = 0
       if (input.replace_document_id) {
         const existingDoc = await client.query(
-          `SELECT id, size_bytes FROM documents
+          `SELECT id, size_bytes, doc_type, member_id FROM documents
           WHERE id = $1 AND stage_submission_id = $2 AND status = 'active' FOR UPDATE`,
           [input.replace_document_id, submission.id],
         )
@@ -240,12 +266,24 @@ export async function saveStagePdfUpload(
             'The active document to replace was not found on this form.',
           )
         }
-        replacedSize = Number(existingDoc.rows[0].size_bytes ?? 0)
+        const previous = existingDoc.rows[0]
+        if (
+          stageNo === 5 &&
+          (previous.doc_type !== docType ||
+            (docType === 'individual_report' &&
+              String(previous.member_id) !== String(membership?.id)))
+        ) {
+          throw new HttpError(
+            403,
+            'FORBIDDEN',
+            'Replace the same document type. Individual reports can only be replaced by their owner.',
+          )
+        }
         await client.query(
           `UPDATE documents SET status = 'archived' WHERE id = $1`,
           [existingDoc.rows[0].id],
         )
-      } else {
+      } else if (stageNo < 5) {
         const activeCountRes = await client.query(
           `SELECT COUNT(*) FROM documents
           WHERE stage_submission_id = $1 AND status = 'active'`,
@@ -260,6 +298,25 @@ export async function saveStagePdfUpload(
         }
       }
 
+      if (stageNo === 5 && !input.replace_document_id) {
+        const duplicate = await client.query(
+          `SELECT id FROM documents WHERE stage_submission_id = $1 AND doc_type = $2
+          AND status = 'active' AND (member_id IS NOT DISTINCT FROM $3::bigint)`,
+          [
+            submission.id,
+            docType,
+            docType === 'individual_report' ? membership.id : null,
+          ],
+        )
+        if (duplicate.rowCount) {
+          throw new HttpError(
+            409,
+            'DOCUMENT_ALREADY_EXISTS',
+            'This document is already uploaded. Replace its current version instead.',
+          )
+        }
+      }
+
       const totalUsageRes = await client.query(
         `SELECT COALESCE(SUM(d.size_bytes), 0) AS total_bytes
         FROM documents d
@@ -267,10 +324,7 @@ export async function saveStagePdfUpload(
         WHERE ss.project_id = $1 AND d.status = 'active'`,
         [projectId],
       )
-      const currentTotal = Math.max(
-        0,
-        Number(totalUsageRes.rows[0].total_bytes) - replacedSize,
-      )
+      const currentTotal = Number(totalUsageRes.rows[0].total_bytes)
       if (currentTotal + inspection.size > totalProjectBytes) {
         throw new HttpError(
           413,
@@ -279,15 +333,15 @@ export async function saveStagePdfUpload(
         )
       }
 
-      const versionRes = await client.query(
-        `SELECT COALESCE(MAX(version), 0) AS max_version
-        FROM documents WHERE stage_submission_id = $1 AND doc_type = $2`,
-        [submission.id, docType],
-      )
-      const nextVersion = Number(versionRes.rows[0].max_version) + 1
-
       const memberId =
         docType === 'individual_report' ? membership?.id || null : null
+      const versionRes = await client.query(
+        `SELECT COALESCE(MAX(version), 0) AS max_version
+        FROM documents WHERE stage_submission_id = $1 AND doc_type = $2
+        AND (member_id IS NOT DISTINCT FROM $3::bigint)`,
+        [submission.id, docType, memberId],
+      )
+      const nextVersion = Number(versionRes.rows[0].max_version) + 1
 
       const inserted = await client.query(
         `INSERT INTO documents (
@@ -401,17 +455,31 @@ export function documentsDeliveryRouter({ pool, config }) {
     try {
       const stat = await fsp.stat(resolvedPath)
       if (!stat.isFile()) {
-        throw new HttpError(404, 'NOT_FOUND', 'The document file is unavailable.')
+        throw new HttpError(
+          404,
+          'NOT_FOUND',
+          'The document file is unavailable.',
+        )
       }
     } catch (error) {
       if (error instanceof HttpError) throw error
-      throw new HttpError(404, 'NOT_FOUND', 'The document file was not found on disk.')
+      throw new HttpError(
+        404,
+        'NOT_FOUND',
+        'The document file was not found on disk.',
+      )
     }
 
-    await audit(pool, request.user.id, 'documents.downloaded', `documents/${id}`, {
-      project_id: String(doc.project_id),
-      original_name: doc.original_name || null,
-    })
+    await audit(
+      pool,
+      request.user.id,
+      'documents.downloaded',
+      `documents/${id}`,
+      {
+        project_id: String(doc.project_id),
+        original_name: doc.original_name || null,
+      },
+    )
 
     const safeName = (doc.original_name || `document-${doc.id}.pdf`).replace(
       /["\r\n\\]/g,

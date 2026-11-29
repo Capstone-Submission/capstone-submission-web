@@ -4,12 +4,12 @@ Data contoh ini dipakai untuk mencoba katalog Public dan panel Super Admin di li
 
 ## Akun pengujian
 
-| Role | Student atau staff ID | Nama |
-| --- | --- | --- |
-| Super Admin | `DUMMY-ADMIN` | Demo Super Admin |
-| Staff | `DUMMY-STAFF-1` | Demo Advisor Satu |
-| Staff | `DUMMY-STAFF-2` | Demo Advisor Dua |
-| Mahasiswa | `DUMMY-STUDENT-1` sampai `DUMMY-STUDENT-10` | Demo Mahasiswa 1 sampai 10 |
+| Role        | Student atau staff ID                       | Nama                       |
+| ----------- | ------------------------------------------- | -------------------------- |
+| Super Admin | `DUMMY-ADMIN`                               | Demo Super Admin           |
+| Staff       | `DUMMY-STAFF-1`                             | Demo Advisor Satu          |
+| Staff       | `DUMMY-STAFF-2`                             | Demo Advisor Dua           |
+| Mahasiswa   | `DUMMY-STUDENT-1` sampai `DUMMY-STUDENT-10` | Demo Mahasiswa 1 sampai 10 |
 
 Password awal semua akun adalah **`CapstoneDemo123!`**. Jika `DUMMY_PASSWORD` di `.env` diubah sebelum seed pertama, akun baru memakai nilai tersebut. Seed yang dijalankan ulang mempertahankan password akun yang sudah ada. Password di database disimpan sebagai bcrypt hash.
 
@@ -19,16 +19,16 @@ Email contoh memakai domain `example.invalid`. Identifier, nama, dan kredensial 
 
 Judul di database memiliki awalan `[DEMO]`.
 
-| Judul proyek | Tim | Kategori | Program studi anggota | Status |
-| --- | --- | --- | --- | --- |
-| Stasiun Pengisian Daya Surya | Arunika | IoT | Informatika | `published` |
-| Pemantauan Hidroponik | Akar Lab | IoT | Informatika | `published` |
-| Monitor Denyut Nadi Portabel | Nadi Lab | Health Care | Informatika | `published` |
-| Penyortir Barang Otomatis | Lini Mekanik | AI | Informatika | `published` |
-| Peta Transit Aksesibel | Lintas Kota | AI | Sistem Informasi | `published` |
-| Sensor Kualitas Udara Ruang | Ruang Bernapas | IoT, Health Care | Sistem Informasi dan Informatika | `published` |
-| Analisis Keamanan Jaringan Kampus | Demo Security | Cyber Security | Informatika | `draft` |
-| Asisten Penjadwalan Ruang | Demo Review | AI | Sistem Informasi | `under_review` |
+| Judul proyek                      | Tim            | Kategori         | Program studi anggota            | Status         |
+| --------------------------------- | -------------- | ---------------- | -------------------------------- | -------------- |
+| Stasiun Pengisian Daya Surya      | Arunika        | IoT              | Informatika                      | `published`    |
+| Pemantauan Hidroponik             | Akar Lab       | IoT              | Informatika                      | `published`    |
+| Monitor Denyut Nadi Portabel      | Nadi Lab       | Health Care      | Informatika                      | `published`    |
+| Penyortir Barang Otomatis         | Lini Mekanik   | AI               | Informatika                      | `published`    |
+| Peta Transit Aksesibel            | Lintas Kota    | AI               | Sistem Informasi                 | `published`    |
+| Sensor Kualitas Udara Ruang       | Ruang Bernapas | IoT, Health Care | Sistem Informasi dan Informatika | `published`    |
+| Analisis Keamanan Jaringan Kampus | Demo Security  | Cyber Security   | Informatika                      | `draft`        |
+| Asisten Penjadwalan Ruang         | Demo Review    | AI               | Sistem Informasi                 | `under_review` |
 
 Katalog Public menampilkan enam proyek terbit. Dua proyek lainnya dipakai untuk mengecek bahwa proyek yang belum dipublikasikan menghasilkan 404 pada endpoint detail publik. Advisor awal semua proyek adalah `DUMMY-STAFF-1`. Akun `DUMMY-STAFF-2` dapat dipakai untuk mencoba penggantian advisor melalui Admin.
 
@@ -57,7 +57,11 @@ Seed bisa dijalankan ulang untuk menambah data contoh yang belum tersedia. Nilai
 
 ## Login dan akses Admin
 
-Buka `http://localhost:5173/login`, kemudian masukkan `DUMMY-ADMIN` dengan password awal. Form login memanggil `POST /api/auth/login`. Setelah berhasil, Super Admin diarahkan ke panel di `/admin/users`. Staff dan mahasiswa diarahkan ke katalog. Access token disimpan untuk request berikutnya.
+Buka `http://localhost:5173/login`, kemudian masukkan akun demo dengan password awal. Setelah berhasil, Super Admin diarahkan ke `/admin/users`, Staff ke `/advisor`, dan Student ke `/student`. Access token hanya disimpan di memori browser; sesi dipulihkan menggunakan refresh cookie HttpOnly.
+
+Untuk mencoba upload mulai dari Form 1, gunakan `DUMMY-STUDENT-7`, ketua proyek Demo Security. Advisor kelompok ini adalah `DUMMY-STAFF-1`. `DUMMY-STUDENT-1` sampai `DUMMY-STUDENT-8` menjadi ketua delapan proyek sesuai urutan tabel di atas. `DUMMY-STUDENT-10` menjadi anggota tambahan Sensor Kualitas Udara Ruang; `DUMMY-STUDENT-9` belum ditempatkan pada kelompok pada seed baru.
+
+Seed tidak mengunggah file PDF fisik. Dokumen pengujian harus diunggah melalui halaman form. Form 5 menampilkan sepuluh jenis dokumen, dengan Individual Report untuk setiap anggota. Data lama yang sudah ada tidak direset oleh seed.
 
 Untuk mencoba endpoint Admin melalui PowerShell, jalankan contoh berikut setelah backend aktif.
 

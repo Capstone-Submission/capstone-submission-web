@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { apiBlob } from '../api.js'
 import { adminRequest, queryString, statusNames } from './api.js'
 import { formatWibDate, isoToWibInput, wibInputToIso } from './wib.js'
 import useApiResource from '../useApiResource.js'
@@ -21,20 +22,7 @@ const STAGE_STATUS_LABELS = {
 }
 
 async function openProtectedDocument(docId) {
-  const base = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(
-    /\/$/,
-    '',
-  )
-  const token = localStorage.getItem('auth_token')
-  const response = await fetch(`${base}/api/documents/${docId}/file`, {
-    credentials: 'include',
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  })
-  if (!response.ok) {
-    const payload = await response.json().catch(() => null)
-    throw new Error(payload?.message || 'Gagal membuka dokumen.')
-  }
-  const blob = await response.blob()
+  const blob = await apiBlob(`/documents/${docId}/file`)
   const blobUrl = URL.createObjectURL(blob)
   window.open(blobUrl, '_blank', 'noopener,noreferrer')
   setTimeout(() => URL.revokeObjectURL(blobUrl), 60000)
@@ -42,7 +30,9 @@ async function openProtectedDocument(docId) {
 
 function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
   const [newDeadline, setNewDeadline] = useState(() =>
-    isoToWibInput(stage.deadline || new Date(Date.now() + 7 * 86400000).toISOString()),
+    isoToWibInput(
+      stage.deadline || new Date(Date.now() + 7 * 86400000).toISOString(),
+    ),
   )
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
@@ -93,7 +83,8 @@ function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
       onClose={onClose}
     >
       <p className="admin-help">
-        Deadline aktif saat ini: <strong>{formatWibDate(stage.deadline)}</strong>
+        Deadline aktif saat ini:{' '}
+        <strong>{formatWibDate(stage.deadline)}</strong>
       </p>
       <form className="admin-form" onSubmit={submit}>
         <Notice error={error} />
@@ -176,11 +167,7 @@ function TakeDownModal({ project, onClose, onSaved }) {
             onChange={(event) => setReason(event.target.value)}
           />
         </div>
-        <FormActions
-          busy={busy}
-          onCancel={onClose}
-          label="Take down proyek"
-        />
+        <FormActions busy={busy} onCancel={onClose} label="Take down proyek" />
       </form>
     </Modal>
   )
@@ -219,9 +206,11 @@ function GroupDetailModal({ projectId, onClose, onUpdated }) {
             <div>
               <h3>{data.project.title}</h3>
               <p className="admin-help">
-                Tim: <strong>{data.project.team_name || 'Belum diisi'}</strong> •
-                Pembimbing:{' '}
-                <strong>{data.project.advisor?.name || 'Belum ditentukan'}</strong>{' '}
+                Tim: <strong>{data.project.team_name || 'Belum diisi'}</strong>{' '}
+                • Pembimbing:{' '}
+                <strong>
+                  {data.project.advisor?.name || 'Belum ditentukan'}
+                </strong>{' '}
                 • Periode {data.project.period.academic_year} Sem{' '}
                 {data.project.period.semester}
               </p>
@@ -244,7 +233,11 @@ function GroupDetailModal({ projectId, onClose, onUpdated }) {
               .join(', ')}
           </div>
 
-          <div className="admin-stage-tabs" role="tablist" aria-label="Pilih form">
+          <div
+            className="admin-stage-tabs"
+            role="tablist"
+            aria-label="Pilih form"
+          >
             {data.stages.map((stage) => (
               <button
                 key={stage.stage_no}
@@ -302,7 +295,9 @@ function GroupDetailModal({ projectId, onClose, onUpdated }) {
                   )}
                 </div>
                 <div>
-                  <span className="admin-cell-secondary">Status keterlambatan</span>
+                  <span className="admin-cell-secondary">
+                    Status keterlambatan
+                  </span>
                   {activeStage.penalty.applied ? (
                     <strong className="admin-danger">
                       Terlambat — Penalti {activeStage.penalty.percent}%
