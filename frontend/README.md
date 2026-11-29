@@ -45,6 +45,7 @@ Student yang belum ditempatkan dalam kelompok mendapat pesan untuk menghubungi A
 ## Lima form dan dokumen
 
 - Dashboard menampilkan status, deadline dalam WIB, perpanjangan, penalti, dan kelengkapan setiap form. Pembukaan form mengikuti respons stage engine backend.
+- Deadline dan pengumuman form mengikuti periode akademik proyek. Pengaturan periode lain tidak mengubah jadwal kelompok tersebut.
 - Anggota dapat menyimpan draft dan mengunggah PDF sebelum form disetujui. Hanya ketua dapat mengirim form yang lengkap ke Advisor.
 - Form 1 memuat nama tim dan ringkasan proyek; semua form memiliki catatan; Form 4 memuat tautan video dan YouTube.
 - Form 1 sampai 4 membutuhkan minimal satu PDF. Jumlah maksimal mengikuti pengaturan Admin (`max_pdfs_per_form`).
@@ -55,6 +56,10 @@ Student yang belum ditempatkan dalam kelompok mendapat pesan untuk menghubungi A
 - Viewer mengambil file melalui endpoint berizin lalu merender dengan PDF.js. Tersedia pergantian halaman, zoom, teks halaman, dan unduhan. Token tidak dimasukkan ke URL.
 - Advisor dapat membaca dokumen, berkomentar, meminta revisi dengan catatan, dan menyetujui form. Staff lain mendapat akses baca dan komentar. Persetujuan form aktif terakhir menerbitkan proyek melalui stage engine.
 - Setelah proyek disetujui/terbit, ketua dapat mengajukan alasan perubahan dari dashboard. Advisor memutuskannya melalui halaman review.
+
+## Menu Admin
+
+Menu Admin Grup dan Proyek digabung di `/admin/projects`; pengaturan periode dan deadline digabung di `/admin/periods`. Route lama `/admin/groups` dan `/admin/form-stages` mengarahkan ke menu penggantinya. Pengambilan PDF pada detail proyek Admin tetap memakai API berizin dan access token di memori.
 
 ## Surat pernyataan
 

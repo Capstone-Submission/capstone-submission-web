@@ -169,8 +169,16 @@ export function computeStageStates({
 export async function loadStageStates(db, projectId, now = new Date()) {
   // Sequential on purpose: `db` can be a single transaction client.
   const stages = await db.query(
-    `SELECT id, stage_no, name, default_deadline, is_active, late_penalty_percent
-    FROM form_stages ORDER BY stage_no`,
+    `SELECT fs.id, fs.stage_no, fs.name,
+      CASE WHEN pfd.id IS NOT NULL THEN pfd.deadline ELSE fs.default_deadline END AS default_deadline,
+      COALESCE(pfd.is_active, fs.is_active) AS is_active,
+      COALESCE(pfd.late_penalty_percent, fs.late_penalty_percent) AS late_penalty_percent
+    FROM form_stages fs
+    LEFT JOIN projects p ON p.id = $1
+    LEFT JOIN period_form_deadlines pfd
+      ON pfd.period_id = p.period_id AND pfd.stage_id = fs.id
+    ORDER BY fs.stage_no`,
+    [projectId],
   )
   const submissions = await db.query(
     `SELECT id, stage_id, status, submitted_at, deadline_at, is_late, penalty_percent

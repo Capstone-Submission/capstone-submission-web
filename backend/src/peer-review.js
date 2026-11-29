@@ -4,24 +4,61 @@ import { audit, transaction } from './db.js'
 import { HttpError } from './errors.js'
 import { idSchema, parse, requireRow } from './validation.js'
 
-const criterionSchema = z.strictObject({
-  key: z
-    .string()
-    .trim()
-    .min(1)
-    .max(50)
-    .regex(/^[a-z0-9_]+$/),
-  label: z.string().trim().min(1).max(200),
-  description: z.string().trim().max(500).optional(),
-  min_score: z.number().int().min(0).max(10).default(1),
-  max_score: z.number().int().min(1).max(10).default(5),
-}).refine((c) => c.max_score > c.min_score, 'max_score must exceed min_score.')
+const criterionBaseSchema = z
+  .strictObject({
+    key: z
+      .string()
+      .trim()
+      .min(1)
+      .max(50)
+      .regex(/^[a-z0-9_]+$/),
+    label: z.string().trim().min(1).max(200),
+    description: z.string().trim().max(500).optional(),
+    type: z.enum(['rating', 'essay']).optional().default('rating'),
+    required: z.boolean().optional().default(true),
+    min_score: z.number().int().min(0).max(10).optional(),
+    max_score: z.number().int().min(1).max(10).optional(),
+    max_length: z.number().int().min(10).max(5000).optional(),
+  })
+  .superRefine((c, ctx) => {
+    if (c.type === 'rating') {
+      const min = c.min_score ?? 1
+      const max = c.max_score ?? 5
+      if (max <= min) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'max_score must exceed min_score.',
+        })
+      }
+    }
+  })
+  .transform((c) => {
+    if (c.type === 'essay') {
+      return {
+        key: c.key,
+        label: c.label,
+        ...(c.description ? { description: c.description } : {}),
+        type: 'essay',
+        required: c.required ?? true,
+        max_length: c.max_length ?? 2000,
+      }
+    }
+    return {
+      key: c.key,
+      label: c.label,
+      ...(c.description ? { description: c.description } : {}),
+      type: 'rating',
+      required: c.required ?? true,
+      min_score: c.min_score ?? 1,
+      max_score: c.max_score ?? 5,
+    }
+  })
 
 const createQuestionnaireSchema = z.strictObject({
   title: z.string().trim().min(1).max(200),
   description: z.string().trim().max(2000).optional().default(''),
   criteria: z
-    .array(criterionSchema)
+    .array(criterionBaseSchema)
     .min(1)
     .max(20)
     .refine(
@@ -36,7 +73,7 @@ const updateQuestionnaireSchema = z
     title: z.string().trim().min(1).max(200).optional(),
     description: z.string().trim().max(2000).optional(),
     criteria: z
-      .array(criterionSchema)
+      .array(criterionBaseSchema)
       .min(1)
       .max(20)
       .refine(
@@ -54,9 +91,17 @@ const updateQuestionnaireSchema = z
 const submitPeerReviewSchema = z.strictObject({
   questionnaire_id: idSchema.optional(),
   reviewed_user_id: idSchema,
-  scores: z.record(z.string().min(1), z.number().int()),
+  scores: z.record(z.string().min(1), z.number().int()).optional().default({}),
+  answers: z.record(z.string().min(1), z.string()).optional().default({}),
   comments: z.string().trim().max(2000).optional().default(''),
 })
+
+function normalizeCriteriaList(criteria) {
+  return (criteria || []).map((item) => ({
+    ...item,
+    type: item.type || 'rating',
+  }))
+}
 
 export async function getActiveQuestionnaire(db) {
   const { rows } = await db.query(
@@ -66,7 +111,11 @@ export async function getActiveQuestionnaire(db) {
     ORDER BY updated_at DESC, id DESC
     LIMIT 1`,
   )
-  return rows[0] || null
+  if (!rows[0]) return null
+  return {
+    ...rows[0],
+    criteria: normalizeCriteriaList(rows[0].criteria),
+  }
 }
 
 export async function loadStudentPeerReviewState(db, { projectId, studentId }) {
@@ -89,7 +138,7 @@ export async function loadStudentPeerReviewState(db, { projectId, studentId }) {
   }
 
   const responsesRes = await db.query(
-    `SELECT id, reviewed_user_id, scores, comments, created_at, updated_at
+    `SELECT id, reviewed_user_id, scores, answers, comments, created_at, updated_at
     FROM peer_review_responses
     WHERE questionnaire_id = $1 AND project_id = $2 AND reviewer_id = $3
     ORDER BY id`,
@@ -99,7 +148,11 @@ export async function loadStudentPeerReviewState(db, { projectId, studentId }) {
   return {
     questionnaire,
     teammates: membersRes.rows,
-    my_responses: responsesRes.rows,
+    my_responses: responsesRes.rows.map((row) => ({
+      ...row,
+      scores: row.scores || {},
+      answers: row.answers || {},
+    })),
   }
 }
 
@@ -146,20 +199,47 @@ export async function submitStudentPeerReview(
       )
     }
 
-    const criteria = questionnaire.criteria || []
+    const criteria = normalizeCriteriaList(questionnaire.criteria)
     const cleanScores = {}
+    const cleanAnswers = {}
     for (const criterion of criteria) {
-      const score = input.scores[criterion.key]
+      if (criterion.type === 'essay') {
+        const rawText = input.answers?.[criterion.key]
+        const text = typeof rawText === 'string' ? rawText.trim() : ''
+        const required = criterion.required !== false
+        const maxLength = Number(criterion.max_length ?? 2000)
+        if (required && !text) {
+          throw new HttpError(
+            400,
+            'VALIDATION_ERROR',
+            `Response for essay question "${criterion.label}" is required.`,
+          )
+        }
+        if (text.length > maxLength) {
+          throw new HttpError(
+            400,
+            'VALIDATION_ERROR',
+            `Response for "${criterion.label}" must be at most ${maxLength} characters.`,
+          )
+        }
+        if (text) cleanAnswers[criterion.key] = text
+        continue
+      }
+
+      const minScore = Number(criterion.min_score ?? 1)
+      const maxScore = Number(criterion.max_score ?? 5)
+      const score = input.scores?.[criterion.key]
+      if (score === undefined && criterion.required === false) continue
       if (
         typeof score !== 'number' ||
         !Number.isInteger(score) ||
-        score < criterion.min_score ||
-        score > criterion.max_score
+        score < minScore ||
+        score > maxScore
       ) {
         throw new HttpError(
           400,
           'VALIDATION_ERROR',
-          `Score for "${criterion.label}" must be an integer between ${criterion.min_score} and ${criterion.max_score}.`,
+          `Score for "${criterion.label}" must be an integer between ${minScore} and ${maxScore}.`,
         )
       }
       cleanScores[criterion.key] = score
@@ -167,17 +247,22 @@ export async function submitStudentPeerReview(
 
     const { rows } = await client.query(
       `INSERT INTO peer_review_responses (
-        questionnaire_id, project_id, reviewer_id, reviewed_user_id, scores, comments
-      ) VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+        questionnaire_id, project_id, reviewer_id, reviewed_user_id, scores, answers, comments
+      ) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)
       ON CONFLICT (questionnaire_id, project_id, reviewer_id, reviewed_user_id)
-      DO UPDATE SET scores = EXCLUDED.scores, comments = EXCLUDED.comments, updated_at = NOW()
-      RETURNING id, questionnaire_id, project_id, reviewer_id, reviewed_user_id, scores, comments, created_at, updated_at`,
+      DO UPDATE SET
+        scores = EXCLUDED.scores,
+        answers = EXCLUDED.answers,
+        comments = EXCLUDED.comments,
+        updated_at = NOW()
+      RETURNING id, questionnaire_id, project_id, reviewer_id, reviewed_user_id, scores, answers, comments, created_at, updated_at`,
       [
         questionnaire.id,
         projectId,
         studentId,
         input.reviewed_user_id,
         JSON.stringify(cleanScores),
+        JSON.stringify(cleanAnswers),
         input.comments,
       ],
     )
@@ -193,7 +278,11 @@ export async function submitStudentPeerReview(
       },
     )
 
-    return rows[0]
+    return {
+      ...rows[0],
+      scores: rows[0].scores || {},
+      answers: rows[0].answers || {},
+    }
   })
 }
 
@@ -222,7 +311,7 @@ export async function loadGroupPeerReviewSummary(
   const responsesRes = await db.query(
     `SELECT pr.id, pr.reviewer_id, r1.name AS reviewer_name,
       pr.reviewed_user_id, r2.name AS reviewed_user_name,
-      pr.scores, pr.comments, pr.created_at, pr.updated_at
+      pr.scores, pr.answers, pr.comments, pr.created_at, pr.updated_at
     FROM peer_review_responses pr
     JOIN users r1 ON r1.id = pr.reviewer_id
     JOIN users r2 ON r2.id = pr.reviewed_user_id
@@ -231,7 +320,8 @@ export async function loadGroupPeerReviewSummary(
     [questionnaire.id, projectId],
   )
 
-  const criteria = questionnaire.criteria || []
+  const criteria = normalizeCriteriaList(questionnaire.criteria)
+  const ratingCriteria = criteria.filter((c) => c.type !== 'essay')
   const summary = membersRes.rows.map((member) => {
     const received = responsesRes.rows.filter(
       (row) => String(row.reviewed_user_id) === String(member.id),
@@ -240,9 +330,11 @@ export async function loadGroupPeerReviewSummary(
     let totalScoreSum = 0
     let totalScoreCount = 0
 
-    for (const criterion of criteria) {
+    for (const criterion of ratingCriteria) {
       const vals = received
-        .map((row) => Number(row.scores?.[criterion.key]))
+        .map((row) => row.scores?.[criterion.key])
+        .filter((val) => val !== undefined && val !== null)
+        .map(Number)
         .filter((val) => Number.isFinite(val))
       const avg = vals.length
         ? Number((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2))
@@ -270,7 +362,15 @@ export async function loadGroupPeerReviewSummary(
   return {
     questionnaire,
     summary,
-    ...(includeRawResponses ? { responses: responsesRes.rows } : {}),
+    ...(includeRawResponses
+      ? {
+          responses: responsesRes.rows.map((row) => ({
+            ...row,
+            scores: row.scores || {},
+            answers: row.answers || {},
+          })),
+        }
+      : {}),
   }
 }
 
@@ -283,7 +383,12 @@ export function adminPeerReviewRouter(pool) {
       FROM peer_review_questionnaires
       ORDER BY is_active DESC, updated_at DESC, id DESC`,
     )
-    response.json({ data: rows })
+    response.json({
+      data: rows.map((row) => ({
+        ...row,
+        criteria: normalizeCriteriaList(row.criteria),
+      })),
+    })
   })
 
   router.post('/peer-reviews/questionnaires', async (request, response) => {
@@ -313,7 +418,10 @@ export function adminPeerReviewRouter(pool) {
         `peer_review_questionnaires/${rows[0].id}`,
         { title: rows[0].title, is_active: rows[0].is_active },
       )
-      return rows[0]
+      return {
+        ...rows[0],
+        criteria: normalizeCriteriaList(rows[0].criteria),
+      }
     })
     response.status(201).json({ data: created })
   })
@@ -359,7 +467,10 @@ export function adminPeerReviewRouter(pool) {
         `peer_review_questionnaires/${id}`,
         { before, after: rows[0] },
       )
-      return rows[0]
+      return {
+        ...rows[0],
+        criteria: normalizeCriteriaList(rows[0].criteria),
+      }
     })
     response.json({ data: updated })
   })

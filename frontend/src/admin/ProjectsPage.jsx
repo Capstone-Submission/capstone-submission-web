@@ -1,5 +1,7 @@
 import { useState } from 'react'
+import { apiBlob } from '../api.js'
 import { adminRequest, formatDate, queryString, statusNames } from './api.js'
+import { formatWibDate, isoToWibInput, wibInputToIso } from './wib.js'
 import useApiResource from '../useApiResource.js'
 import {
   EmptyRow,
@@ -10,9 +12,26 @@ import {
   ResourceState,
 } from './components.jsx'
 
+const STAGE_STATUS_LABELS = {
+  not_started: 'Belum mulai',
+  draft: 'Draft',
+  submitted: 'Diajukan',
+  under_review: 'Direview',
+  revision_needed: 'Perlu revisi',
+  approved: 'Disetujui',
+}
+
+async function openProtectedDocument(docId) {
+  const blob = await apiBlob(`/documents/${docId}/file`)
+  const blobUrl = URL.createObjectURL(blob)
+  window.open(blobUrl, '_blank', 'noopener,noreferrer')
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 60000)
+}
+
 function ProjectEditor({ project, mode, staff, onClose, onSaved }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+
   async function submit(event) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -23,8 +42,8 @@ function ProjectEditor({ project, mode, staff, onClose, onSaved }) {
       mode === 'advisor'
         ? { advisor_id: form.get('advisor_id') }
         : unpublish
-          ? { reason: form.get('reason').trim() }
-          : { status, reason: form.get('reason').trim() }
+          ? { reason: String(form.get('reason') || '').trim() }
+          : { status, reason: String(form.get('reason') || '').trim() }
     setBusy(true)
     setError(null)
     try {
@@ -40,6 +59,7 @@ function ProjectEditor({ project, mode, staff, onClose, onSaved }) {
       setBusy(false)
     }
   }
+
   return (
     <Modal
       title={mode === 'advisor' ? 'Ganti pembimbing' : 'Override status proyek'}
@@ -87,7 +107,7 @@ function ProjectEditor({ project, mode, staff, onClose, onSaved }) {
                   </option>
                 ))}
                 {project.is_published && (
-                  <option value="unpublish">Batalkan publikasi</option>
+                  <option value="unpublish">Batalkan publikasi (Take down)</option>
                 )}
               </select>
             </div>
@@ -147,21 +167,521 @@ function ProjectHistory({ project, onClose }) {
   )
 }
 
+function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
+  const [newDeadline, setNewDeadline] = useState(() =>
+    isoToWibInput(
+      stage.deadline || new Date(Date.now() + 7 * 86400000).toISOString(),
+    ),
+  )
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+
+  async function submit(event) {
+    event.preventDefault()
+    if (!newDeadline) {
+      setError(new Error('Pilih tanggal dan waktu perpanjangan (WIB).'))
+      return
+    }
+    if (!reason.trim()) {
+      setError(new Error('Alasan perpanjangan wajib diisi.'))
+      return
+    }
+    const iso = wibInputToIso(newDeadline)
+    if (stage.deadline && new Date(iso) <= new Date(stage.deadline)) {
+      setError(
+        new Error(
+          'Deadline baru harus lebih lambat dari deadline yang sedang berlaku.',
+        ),
+      )
+      return
+    }
+
+    setBusy(true)
+    setError(null)
+    try {
+      await adminRequest(
+        `/admin/groups/${projectId}/stages/${stage.stage_no}/extension`,
+        {
+          method: 'POST',
+          body: { new_deadline: iso, reason: reason.trim() },
+        },
+      )
+      onExtended(`Deadline Form ${stage.stage_no} berhasil diperpanjang.`)
+    } catch (failure) {
+      setError(failure)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      title={`Perpanjang deadline Form ${stage.stage_no}`}
+      busy={busy}
+      onClose={onClose}
+    >
+      <p className="admin-help">
+        Deadline aktif saat ini: <strong>{formatWibDate(stage.deadline)}</strong>
+      </p>
+      <form className="admin-form" onSubmit={submit}>
+        <Notice error={error} />
+        <div>
+          <label htmlFor="ext-deadline">Deadline baru (WIB)</label>
+          <input
+            id="ext-deadline"
+            type="datetime-local"
+            required
+            value={newDeadline}
+            onChange={(event) => setNewDeadline(event.target.value)}
+          />
+        </div>
+        <div>
+          <label htmlFor="ext-reason">Alasan perpanjangan</label>
+          <textarea
+            id="ext-reason"
+            rows={3}
+            maxLength={2000}
+            required
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="Contoh: Kendala teknis atau izin sakit anggota tim"
+          />
+        </div>
+        <p className="admin-help">
+          Perpanjangan hanya mengubah perhitungan penalti untuk form yang belum
+          dikumpulkan. Form yang sudah telat dikumpulkan tetap mencatat riwayat
+          sebelumnya.
+        </p>
+        <FormActions
+          busy={busy}
+          onCancel={onClose}
+          label="Konfirmasi perpanjangan"
+        />
+      </form>
+    </Modal>
+  )
+}
+
+function TakeDownModal({ project, onClose, onSaved }) {
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+
+  async function submit(event) {
+    event.preventDefault()
+    if (!reason.trim()) {
+      setError(new Error('Alasan take down wajib diisi.'))
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      await adminRequest(`/admin/projects/${project.id}/take-down`, {
+        method: 'POST',
+        body: { reason: reason.trim() },
+      })
+      onSaved('Proyek diturunkan dari katalog publik.')
+    } catch (failure) {
+      setError(failure)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title="Take down proyek terbit" busy={busy} onClose={onClose}>
+      <p className="admin-help">{project.title}</p>
+      <form className="admin-form" onSubmit={submit}>
+        <Notice error={error} />
+        <div>
+          <label htmlFor="td-reason">Alasan take down</label>
+          <textarea
+            id="td-reason"
+            rows={3}
+            maxLength={2000}
+            required
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </div>
+        <FormActions
+          busy={busy}
+          onCancel={onClose}
+          label="Take down proyek"
+        />
+      </form>
+    </Modal>
+  )
+}
+
+function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
+  const detail = useApiResource(`/admin/groups/${projectId}`)
+  const [selectedStageNo, setSelectedStageNo] = useState(1)
+  const [extendingStage, setExtendingStage] = useState(null)
+  const [takingDown, setTakingDown] = useState(false)
+  const [docError, setDocError] = useState(null)
+  const [notice, setNotice] = useState('')
+
+  const data = detail.payload?.data
+  const activeStage = data?.stages?.find(
+    (item) => item.stage_no === selectedStageNo,
+  )
+  const criteria = data?.peer_review?.questionnaire?.criteria || []
+  const ratingCriteria = criteria.filter((c) => (c.type || 'rating') !== 'essay')
+  const essayCriteria = criteria.filter((c) => c.type === 'essay')
+
+  async function handleViewDoc(docId) {
+    setDocError(null)
+    try {
+      await openProtectedDocument(docId)
+    } catch (failure) {
+      setDocError(failure)
+    }
+  }
+
+  return (
+    <Modal title="Detail grup & proyek" busy={false} onClose={onClose}>
+      <ResourceState resource={detail} />
+      <Notice error={docError} message={notice} />
+
+      {data && (
+        <div className="admin-group-detail">
+          <div className="admin-group-header">
+            <div>
+              <h3>{data.project.title}</h3>
+              <p className="admin-help">
+                Tim: <strong>{data.project.team_name || 'Belum diisi'}</strong>{' '}
+                • Pembimbing:{' '}
+                <strong>
+                  {data.project.advisor?.name || 'Belum ditentukan'}
+                </strong>{' '}
+                • Periode {data.project.period.academic_year}{' '}
+                {Number(data.project.period.semester) === 1 ? 'Ganjil' : 'Genap'}
+              </p>
+            </div>
+            {data.project.is_published && (
+              <button
+                type="button"
+                className="admin-danger"
+                onClick={() => setTakingDown(true)}
+              >
+                Take down
+              </button>
+            )}
+          </div>
+
+          <div className="admin-group-members">
+            <strong>Anggota tim:</strong>{' '}
+            {data.project.members
+              .map((m) => `${m.name}${m.is_leader ? ' (Ketua)' : ''}`)
+              .join(', ')}
+          </div>
+
+          <div className="admin-stage-tabs" role="tablist" aria-label="Pilih form">
+            {data.stages.map((stage) => (
+              <button
+                key={stage.stage_no}
+                type="button"
+                role="tab"
+                aria-selected={stage.stage_no === selectedStageNo}
+                className={
+                  stage.stage_no === selectedStageNo ? 'admin-primary' : ''
+                }
+                onClick={() => setSelectedStageNo(stage.stage_no)}
+              >
+                Form {stage.stage_no}
+                {(stage.penalty.applied || stage.overdue) && (
+                  <span className="admin-late-dot" title="Terlambat" />
+                )}
+              </button>
+            ))}
+          </div>
+
+          {activeStage && (
+            <div className="admin-stage-panel">
+              <div className="admin-section-heading">
+                <div>
+                  <strong>
+                    Form {activeStage.stage_no}: {activeStage.name}
+                  </strong>
+                  <p className="admin-help">
+                    Status:{' '}
+                    <span className="admin-status-label is-active">
+                      {STAGE_STATUS_LABELS[activeStage.status] ||
+                        activeStage.status}
+                    </span>{' '}
+                    {activeStage.locked && '• Terkunci'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExtendingStage(activeStage)}
+                >
+                  Perpanjang deadline
+                </button>
+              </div>
+
+              <div className="admin-stage-meta-grid">
+                <div>
+                  <span className="admin-cell-secondary">Deadline berlaku</span>
+                  <strong>{formatWibDate(activeStage.deadline)}</strong>
+                  {activeStage.deadline_source && (
+                    <span className="admin-cell-secondary">
+                      Sumber:{' '}
+                      {activeStage.deadline_source === 'extension'
+                        ? 'Perpanjangan grup'
+                        : 'Deadline periode'}
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <span className="admin-cell-secondary">Status keterlambatan</span>
+                  {activeStage.penalty.applied ? (
+                    <strong className="admin-danger">
+                      Terlambat — Penalti {activeStage.penalty.percent}%
+                    </strong>
+                  ) : activeStage.overdue ? (
+                    <strong className="admin-danger">
+                      Melewati deadline (proyeksi penalti{' '}
+                      {activeStage.penalty.percent}%)
+                    </strong>
+                  ) : (
+                    <strong>Tepat waktu (0%)</strong>
+                  )}
+                </div>
+              </div>
+
+              <div className="admin-subsection">
+                <strong>Dokumen ({activeStage.documents.length})</strong>
+                {activeStage.documents.length === 0 ? (
+                  <p className="admin-help">Belum ada dokumen aktif.</p>
+                ) : (
+                  <ul className="admin-doc-list">
+                    {activeStage.documents.map((doc) => (
+                      <li key={doc.id}>
+                        <div>
+                          <span>{doc.original_name || doc.doc_type}</span>
+                          <span className="admin-cell-secondary">
+                            v{doc.version} •{' '}
+                            {doc.size_bytes
+                              ? `${(doc.size_bytes / (1024 * 1024)).toFixed(2)} MB`
+                              : 'ukuran tidak tersedia'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleViewDoc(doc.id)}
+                        >
+                          Buka PDF
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="admin-subsection">
+                <strong>
+                  Riwayat perpanjangan ({activeStage.extensions.length})
+                </strong>
+                {activeStage.extensions.length === 0 ? (
+                  <p className="admin-help">Belum ada perpanjangan deadline.</p>
+                ) : (
+                  <ul className="admin-history">
+                    {activeStage.extensions.map((ext) => (
+                      <li key={ext.id}>
+                        <strong>{formatWibDate(ext.new_deadline)}</strong>
+                        <span className="admin-cell-secondary">
+                          Oleh {ext.granted_by_name || 'Admin'}
+                        </span>
+                        <p>{ext.reason}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="admin-subsection">
+                <strong>Riwayat status ({activeStage.history.length})</strong>
+                {activeStage.history.length === 0 ? (
+                  <p className="admin-help">Belum ada perubahan status.</p>
+                ) : (
+                  <ul className="admin-history">
+                    {activeStage.history.map((entry) => (
+                      <li key={entry.id}>
+                        <strong>
+                          {entry.from_status} → {entry.to_status}
+                        </strong>
+                        <span className="admin-cell-secondary">
+                          {entry.changed_by_name || 'Sistem'} —{' '}
+                          {formatWibDate(entry.created_at)}
+                        </span>
+                        {entry.note && <p>{entry.note}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+
+          {data.change_requests.length > 0 && (
+            <div className="admin-subsection">
+              <strong>
+                Permintaan revisi setelah publikasi (
+                {data.change_requests.length})
+              </strong>
+              <ul className="admin-history">
+                {data.change_requests.map((cr) => (
+                  <li key={cr.id}>
+                    <strong>{cr.status.toUpperCase()}</strong> —{' '}
+                    {cr.requested_by_name}
+                    <p>{cr.reason}</p>
+                    {cr.review_note && (
+                      <span className="admin-cell-secondary">
+                        Catatan: {cr.review_note}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {data.peer_review?.questionnaire && (
+            <div className="admin-subsection">
+              <strong>
+                Ringkasan Peer Review ({data.peer_review.questionnaire.title})
+              </strong>
+              {data.peer_review.summary.length === 0 ? (
+                <p className="admin-help">Belum ada anggota.</p>
+              ) : (
+                <ul className="admin-doc-list">
+                  {data.peer_review.summary.map((member) => (
+                    <li key={member.user_id}>
+                      <div>
+                        <span>{member.name}</span>
+                        <span className="admin-cell-secondary">
+                          {member.response_count} ulasan
+                        </span>
+                      </div>
+                      <strong>
+                        {member.overall_average != null
+                          ? `Rata-rata ${member.overall_average}`
+                          : 'Belum dinilai'}
+                      </strong>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {data.peer_review.responses?.length > 0 && (
+                <details>
+                  <summary>
+                    Lihat rincian ulasan &amp; jawaban essay (
+                    {data.peer_review.responses.length})
+                  </summary>
+                  <ul className="admin-history">
+                    {data.peer_review.responses.map((resp) => (
+                      <li key={resp.id}>
+                        <strong>
+                          {resp.reviewer_name} → {resp.reviewed_user_name}
+                        </strong>
+                        {ratingCriteria.length > 0 && (
+                          <div className="admin-stage-chips">
+                            {ratingCriteria.map((criterion) => (
+                              <span
+                                key={criterion.key}
+                                className="admin-status-label"
+                              >
+                                {criterion.label}:{' '}
+                                {resp.scores?.[criterion.key] ?? '-'}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {essayCriteria.map((criterion) =>
+                          resp.answers?.[criterion.key] ? (
+                            <p key={criterion.key}>
+                              <strong>{criterion.label}:</strong>{' '}
+                              {resp.answers[criterion.key]}
+                            </p>
+                          ) : null,
+                        )}
+                        {resp.comments && (
+                          <p className="admin-cell-secondary">
+                            Catatan: {resp.comments}
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {extendingStage && (
+        <ExtendDeadlineModal
+          projectId={projectId}
+          stage={extendingStage}
+          onClose={() => setExtendingStage(null)}
+          onExtended={(text) => {
+            setExtendingStage(null)
+            setNotice(text)
+            detail.reload()
+            onUpdated()
+          }}
+        />
+      )}
+
+      {takingDown && data && (
+        <TakeDownModal
+          project={data.project}
+          onClose={() => setTakingDown(false)}
+          onSaved={(text) => {
+            setTakingDown(false)
+            setNotice(text)
+            detail.reload()
+            onUpdated()
+          }}
+        />
+      )}
+    </Modal>
+  )
+}
+
 export default function ProjectsPage() {
-  const [filters, setFilters] = useState({ page: 1, keyword: '', status: '' })
-  const result = useApiResource(`/admin/projects?${queryString(filters)}`)
+  const [filters, setFilters] = useState({
+    page: 1,
+    keyword: '',
+    advisor_id: '',
+    period_id: '',
+    status: '',
+  })
+  const result = useApiResource(`/admin/groups?${queryString(filters)}`)
   const lookup = useApiResource('/admin/lookups')
+  const periods = useApiResource('/public/periods')
+  const [activeProjectId, setActiveProjectId] = useState(null)
   const [editor, setEditor] = useState(null)
   const [history, setHistory] = useState(null)
   const [message, setMessage] = useState('')
+
   return (
     <section aria-labelledby="admin-projects-title">
       <div className="admin-section-heading">
         <div>
-          <h2 id="admin-projects-title">Proyek</h2>
-          <p>Ganti pembimbing dan tangani perubahan status khusus.</p>
+          <h2 id="admin-projects-title">Grup &amp; Proyek Capstone</h2>
+          <p>
+            Kelola kelompok, dosen pembimbing, status publikasi, progres 5 form,
+            penalti keterlambatan, dan perpanjangan deadline.
+          </p>
         </div>
       </div>
+
       <form
         className="admin-filters"
         onSubmit={(event) => {
@@ -178,8 +698,31 @@ export default function ProjectsPage() {
             id="projects-keyword"
             type="search"
             name="keyword"
-            placeholder="Cari proyek"
+            placeholder="Cari grup atau proyek"
           />
+        </div>
+        <div>
+          <label htmlFor="projects-advisor">Pembimbing</label>
+          <select id="projects-advisor" name="advisor_id">
+            <option value="">Semua pembimbing</option>
+            {(lookup.payload?.data.staff || []).map((person) => (
+              <option key={person.id} value={person.id}>
+                {person.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="projects-period">Periode</label>
+          <select id="projects-period" name="period_id">
+            <option value="">Semua periode</option>
+            {(periods.payload?.data || []).map((period) => (
+              <option key={period.id} value={period.id}>
+                {period.academic_year}{' '}
+                {Number(period.semester) === 1 ? 'Ganjil' : 'Genap'}
+              </option>
+            ))}
+          </select>
         </div>
         <div>
           <label htmlFor="projects-status">Status</label>
@@ -194,62 +737,104 @@ export default function ProjectsPage() {
         </div>
         <button type="submit">Cari</button>
       </form>
+
       <Notice message={message} />
       <ResourceState resource={result} />
       <Notice error={lookup.error} retry={lookup.reload} />
+
       {result.payload && (
         <>
           <div
             className="admin-table-wrap"
             tabIndex={0}
             role="region"
-            aria-label="Tabel proyek"
+            aria-label="Tabel grup dan proyek capstone"
           >
             <table className="admin-table">
               <thead>
                 <tr>
-                  <th>Proyek</th>
+                  <th>Grup &amp; Proyek</th>
                   <th>Pembimbing</th>
                   <th>Status</th>
+                  <th>Form &amp; Penalti</th>
                   <th>Aksi</th>
                 </tr>
               </thead>
               <tbody>
-                {!result.payload.data.length && <EmptyRow columns={4} />}
-                {result.payload.data.map((project) => (
-                  <tr key={project.id}>
+                {!result.payload.data.length && <EmptyRow columns={5} />}
+                {result.payload.data.map((group) => (
+                  <tr key={group.id}>
                     <td>
-                      <strong>{project.title}</strong>
+                      <strong>{group.title}</strong>
                       <span className="admin-cell-secondary">
-                        {project.team_name} — {project.period.academic_year}
+                        {group.team_name || 'Tanpa nama tim'} •{' '}
+                        {group.period.academic_year}{' '}
+                        {Number(group.period.semester) === 1
+                          ? 'Ganjil'
+                          : 'Genap'}
                       </span>
+                      {group.members?.length > 0 && (
+                        <span className="admin-cell-secondary">
+                          Anggota:{' '}
+                          {group.members.map((m) => m.name).join(', ')}
+                        </span>
+                      )}
                     </td>
                     <td>
-                      {project.advisor?.name || 'Belum ditentukan'}
-                      {project.advisor && !project.advisor.is_active && (
+                      {group.advisor?.name || 'Belum ditentukan'}
+                      {group.advisor && !group.advisor.is_active && (
                         <span className="admin-cell-secondary admin-danger">
                           Akun nonaktif
                         </span>
                       )}
                     </td>
                     <td>
-                      {statusNames[project.status] || project.status}
+                      {statusNames[group.status] || group.status}
                       <span className="admin-cell-secondary">
-                        {project.is_published
+                        {group.is_published
                           ? 'Tampil di katalog'
                           : 'Belum dipublikasikan'}
                       </span>
                     </td>
                     <td>
+                      <div className="admin-stage-chips">
+                        {group.stages.map((stage) => (
+                          <span
+                            key={stage.stage_no}
+                            className={`admin-status-label ${stage.status === 'approved' ? 'is-active' : ''} ${stage.penalty.applied || stage.overdue ? 'is-late' : ''}`}
+                            title={`Form ${stage.stage_no}: ${STAGE_STATUS_LABELS[stage.status] || stage.status}`}
+                          >
+                            F{stage.stage_no}:{' '}
+                            {STAGE_STATUS_LABELS[stage.status] || stage.status}
+                            {stage.penalty.applied
+                              ? ` (-${stage.penalty.percent}%)`
+                              : stage.overdue
+                                ? ' (Terlambat)'
+                                : ''}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td>
                       <div className="admin-row-actions">
+                        <button
+                          type="button"
+                          className="admin-primary"
+                          onClick={() => {
+                            setMessage('')
+                            setActiveProjectId(group.id)
+                          }}
+                        >
+                          Detail &amp; Form
+                        </button>
                         <button
                           type="button"
                           disabled={!lookup.payload}
                           onClick={() => {
                             setMessage('')
-                            setEditor({ project, mode: 'advisor' })
+                            setEditor({ project: group, mode: 'advisor' })
                           }}
-                          aria-label={`Ganti pembimbing ${project.title}`}
+                          aria-label={`Ganti pembimbing ${group.title}`}
                         >
                           Pembimbing
                         </button>
@@ -257,16 +842,16 @@ export default function ProjectsPage() {
                           type="button"
                           onClick={() => {
                             setMessage('')
-                            setEditor({ project, mode: 'status' })
+                            setEditor({ project: group, mode: 'status' })
                           }}
-                          aria-label={`Ubah status ${project.title}`}
+                          aria-label={`Ubah status ${group.title}`}
                         >
                           Status
                         </button>
                         <button
                           type="button"
-                          onClick={() => setHistory(project)}
-                          aria-label={`Riwayat ${project.title}`}
+                          onClick={() => setHistory(group)}
+                          aria-label={`Riwayat ${group.title}`}
                         >
                           Riwayat
                         </button>
@@ -283,6 +868,15 @@ export default function ProjectsPage() {
           />
         </>
       )}
+
+      {activeProjectId && (
+        <GroupProjectDetailModal
+          projectId={activeProjectId}
+          onClose={() => setActiveProjectId(null)}
+          onUpdated={result.reload}
+        />
+      )}
+
       {editor && (
         <ProjectEditor
           {...editor}
@@ -295,6 +889,7 @@ export default function ProjectsPage() {
           }}
         />
       )}
+
       {history && (
         <ProjectHistory project={history} onClose={() => setHistory(null)} />
       )}
