@@ -145,6 +145,26 @@ test('migration 002 keeps one submission per form and allows group-level documen
     ),
     { code: '23505' },
   )
+  const submissionId = (
+    await pool.query(
+      'SELECT id FROM stage_submissions WHERE project_id = $1 AND stage_id = $2',
+      [fixture.projectId, stage],
+    )
+  ).rows[0].id
+  await assert.rejects(
+    pool.query(
+      `UPDATE stage_submissions SET status = 'under_review' WHERE id = $1`,
+      [submissionId],
+    ),
+    { code: '23514' },
+  )
+  await assert.rejects(
+    pool.query(
+      `UPDATE projects SET status = 'under_review' WHERE id = $1`,
+      [fixture.projectId],
+    ),
+    { code: '23514' },
+  )
   const submission = (
     await pool.query('SELECT id FROM stage_submissions WHERE project_id = $1', [fixture.projectId])
   ).rows[0].id

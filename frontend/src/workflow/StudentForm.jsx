@@ -220,7 +220,7 @@ function FormEditor({ project, workflow, stage, reload }) {
             {!project.my_membership.is_leader && (
               <p>Hanya ketua kelompok yang dapat mengirim form.</p>
             )}
-            {stage.status === 'submitted' || stage.status === 'under_review' ? (
+            {stage.status === 'submitted' ? (
               <p>Form telah dikirim dan sedang menunggu keputusan Advisor.</p>
             ) : stage.status === 'approved' ? (
               <p>Form sudah disetujui. Dokumen dapat dibaca kembali.</p>

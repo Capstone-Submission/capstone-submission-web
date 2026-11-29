@@ -50,7 +50,7 @@ Daftar akun, password awal, proyek, dan contoh request tersedia di [DUMMY_DATA.m
 
 - Dua program studi, Informatika dan Sistem Informasi.
 - Empat kategori, AI, Cyber Security, IoT, dan Health Care.
-- Tiga periode akademik dan lima tahap formulir.
+- Dua tahun ajaran dan lima tahap formulir.
 - Satu Super Admin, dua staff, dan sepuluh mahasiswa.
 - Delapan proyek berawalan `[DEMO]`, terdiri atas enam proyek terbit, satu draft, dan satu dalam review.
 - Proyek kualitas udara memiliki anggota dari dua program studi untuk mencoba filter anggota.
@@ -128,8 +128,8 @@ Respons proyek berisi `id`, `title`, `overview`, `team_name`, `thumbnail_url`, `
 | GET, PATCH, PUT, DELETE | `/api/admin/categories/:id`           | DELETE menonaktifkan kategori dan mempertahankan relasi proyek                       |
 | GET, POST               | `/api/admin/study-programs`           | POST menerima `name`                                                                 |
 | GET, PATCH, PUT, DELETE | `/api/admin/study-programs/:id`       | Penghapusan yang masih direferensikan menghasilkan 409                               |
-| GET, POST               | `/api/admin/periods`                  | POST menerima `academic_year`, `semester`                                            |
-| GET, PATCH, PUT, DELETE | `/api/admin/periods/:id`              | `academic_year` seperti `2026/2027`, semester 1 atau 2                               |
+| GET, POST               | `/api/admin/periods`                  | POST menerima `academic_year` seperti `2026/2027`                                   |
+| GET, PATCH, PUT, DELETE | `/api/admin/periods/:id`              | Periode berdasarkan satu tahun ajaran                                               |
 | GET, PATCH              | `/api/admin/settings`                 | Batas total proyek dan tipe/batas setiap dokumen                                     |
 | GET                     | `/api/admin/audit-logs`               | `page`, `limit`, `user_id`, `action` opsional                                        |
 

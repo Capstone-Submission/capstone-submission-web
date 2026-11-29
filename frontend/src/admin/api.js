@@ -8,7 +8,6 @@ export const roleNames = {
 export const statusNames = {
   draft: 'Draft',
   submitted: 'Diajukan',
-  under_review: 'Dalam review',
   revision_needed: 'Perlu revisi',
   resubmitted: 'Diajukan ulang',
   approved: 'Disetujui',

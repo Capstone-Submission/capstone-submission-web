@@ -25,6 +25,7 @@ const states = (args) =>
 test('legacy project-level statuses map to stage statuses', () => {
   assert.equal(normalizeStatus('published'), 'approved')
   assert.equal(normalizeStatus('resubmitted'), 'submitted')
+  assert.equal(normalizeStatus('under_review'), 'submitted')
   assert.equal(normalizeStatus(null), 'not_started')
 })
 
@@ -33,7 +34,7 @@ test('status transitions follow the form workflow', () => {
   assert.equal(nextStatus('draft', 'save_draft'), 'draft')
   assert.equal(nextStatus('submitted', 'save_draft'), 'submitted')
   assert.equal(nextStatus('submitted', 'approve'), 'approved')
-  assert.equal(nextStatus('under_review', 'request_revision'), 'revision_needed')
+  assert.equal(nextStatus('submitted', 'request_revision'), 'revision_needed')
   assert.equal(nextStatus('revision_needed', 'submit'), 'submitted')
   assert.equal(nextStatus('draft', 'approve'), null)
   assert.equal(nextStatus('approved', 'save_draft'), null)

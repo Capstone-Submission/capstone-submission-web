@@ -83,9 +83,9 @@ const projectSamples = [
     categories: ['AI'],
     program: 'Sistem Informasi',
     published: false,
-    status: 'under_review',
+    status: 'submitted',
     overview:
-      'Contoh proyek dalam review untuk memeriksa pembatasan katalog publik.',
+      'Contoh proyek yang sudah diajukan dan menunggu review untuk memeriksa pembatasan katalog publik.',
   },
 ]
 
@@ -122,20 +122,16 @@ export async function seed(pool, password = 'CapstoneDemo123!') {
       ).rows[0].id
     }
     const periods = []
-    for (const [year, semester] of [
-      ['2025/2026', 1],
-      ['2025/2026', 2],
-      ['2026/2027', 1],
-    ]) {
+    for (const year of ['2025/2026', '2026/2027']) {
       await client.query(
-        'INSERT INTO periods (academic_year, semester) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-        [year, semester],
+        'INSERT INTO periods (academic_year) VALUES ($1) ON CONFLICT DO NOTHING',
+        [year],
       )
       periods.push(
         (
           await client.query(
-            'SELECT id FROM periods WHERE academic_year = $1 AND semester = $2',
-            [year, semester],
+            'SELECT id FROM periods WHERE academic_year = $1',
+            [year],
           )
         ).rows[0].id,
       )
@@ -213,7 +209,6 @@ export async function seed(pool, password = 'CapstoneDemo123!') {
     }
 
     const periodOffsets = [
-      [14, -3, 21, 28, 35],
       [30, 45, 60, 75, 90],
       [120, 135, 150, 165, 180],
     ]

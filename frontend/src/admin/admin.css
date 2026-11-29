@@ -296,6 +296,16 @@
   border-color: var(--control-line);
   background: var(--paper);
 }
+.admin-status-label.is-success {
+  color: #166534;
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+.admin-status-label.is-danger {
+  color: #9e2020;
+  border-color: #e6b7b7;
+  background: #fcf0f0;
+}
 .admin-danger {
   color: var(--red);
 }

@@ -3,6 +3,12 @@ import { formatWibDate } from '../admin/wib.js'
 import { getStageActivity } from './activity.js'
 import { statusLabels } from './labels.js'
 
+const activityRoleLabels = {
+  student: 'Mahasiswa',
+  staff: 'Advisor',
+  super_admin: 'Admin',
+}
+
 export function Status({ value }) {
   return (
     <span className={`wf-status wf-status-${value}`}>
@@ -75,13 +81,43 @@ export function ProjectTeam({ project }) {
           <dd>{project.advisor?.name || 'Belum ditentukan'}</dd>
         </div>
         <div>
-          <dt>Periode</dt>
-          <dd>
-            {project.period.academic_year} · Semester {project.period.semester}
-          </dd>
+          <dt>Tahun ajaran</dt>
+          <dd>{project.period.academic_year}</dd>
         </div>
       </dl>
     </section>
+  )
+}
+
+function ActivityCard({ type, item }) {
+  const isComment = type === 'comment'
+  const authorName = isComment ? item.author_name : item.changed_by_name
+  const authorRole =
+    activityRoleLabels[isComment ? item.author_role : item.changed_by_role]
+  const statusLabel = statusLabels[item.to_status] || item.to_status
+
+  return (
+    <article
+      className="wf-activity"
+      key={`${isComment ? 'c' : 'h'}${item.id}`}
+    >
+      <header className="wf-activity-header">
+        <div>
+          <strong>{authorName}</strong>
+          <span
+            className={`wf-activity-byline${!isComment && item.to_status === 'revision_needed' ? ' is-revision' : ''}`}
+          >
+            {isComment
+              ? (authorRole || 'Pengguna')
+              : `${authorRole ? `${authorRole} · ` : ''}${statusLabel}`}
+          </span>
+        </div>
+        <time>{formatWibDate(item.created_at)}</time>
+      </header>
+      {(isComment || item.note) && (
+        <p>{isComment ? item.body : item.note}</p>
+      )}
+    </article>
   )
 }
 
@@ -94,22 +130,11 @@ export function StageActivity({ stage }) {
         <p className="wf-muted">Belum ada aktivitas pada form ini.</p>
       ) : null}
       {activity.map(({ type, item }) => (
-        <article
-          className="wf-activity"
+        <ActivityCard
           key={`${type === 'comment' ? 'c' : 'h'}${item.id}`}
-        >
-          <strong>
-            {type === 'comment'
-              ? item.author_name
-              : statusLabels[item.to_status] || item.to_status}
-          </strong>
-          <time>{formatWibDate(item.created_at)}</time>
-          <p>
-            {type === 'comment'
-              ? item.body
-              : `${item.changed_by_name}${item.note ? `: ${item.note}` : ''}`}
-          </p>
-        </article>
+          type={type}
+          item={item}
+        />
       ))}
     </section>
   )

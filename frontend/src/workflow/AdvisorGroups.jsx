@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import useApiResource from '../useApiResource.js'
 import { queryString } from '../admin/api.js'
 import { Feedback, Status } from './components.jsx'
-import { statusLabels } from './labels.js'
+import { advisorGroupStatus, statusLabels } from './labels.js'
 import './workflow.css'
 
 export default function AdvisorGroups() {
@@ -100,7 +100,8 @@ export default function AdvisorGroups() {
             <div className="wf-group-list">
               {groups.payload.data.map((group) => (
                 <article className="wf-group-card" key={group.id}>
-                  <div>
+                  <div className="wf-group-card-main">
+                    <header className="wf-group-card-header">
                     <p className="wf-eyebrow">
                       {group.team_name || 'Tim capstone'} ·{' '}
                       {group.period.academic_year}
@@ -110,16 +111,27 @@ export default function AdvisorGroups() {
                         {group.title}
                       </Link>
                     </h2>
-                    <p className="wf-muted">
-                      {group.members.map((member) => member.name).join(', ')}
-                    </p>
-                    <p>
-                      Advisor: {group.advisor?.name || 'Belum ditentukan'}
-                      {!group.is_assigned_advisor ? ' · Akses baca' : ''}
-                    </p>
+                    </header>
+                    <dl className="wf-group-people">
+                      <div>
+                        <dt>Mahasiswa</dt>
+                        <dd className="wf-group-students">
+                          {group.members.map((member) => (
+                            <span key={member.id}>{member.name}</span>
+                          ))}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Advisor</dt>
+                        <dd>{group.advisor?.name || 'Belum ditentukan'}</dd>
+                        {!group.is_assigned_advisor && (
+                          <span className="wf-group-access">Akses baca</span>
+                        )}
+                      </div>
+                    </dl>
                   </div>
                   <div className="wf-group-summary">
-                    <Status value={group.status} />
+                    <Status value={advisorGroupStatus(group)} />
                     <ol
                       className="wf-mini-stages"
                       aria-label="Status lima form"

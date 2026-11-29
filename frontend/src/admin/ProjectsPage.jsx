@@ -16,7 +16,6 @@ const STAGE_STATUS_LABELS = {
   not_started: 'Belum mulai',
   draft: 'Draft',
   submitted: 'Diajukan',
-  under_review: 'Direview',
   revision_needed: 'Perlu revisi',
   approved: 'Disetujui',
 }
@@ -356,8 +355,7 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
                 <strong>
                   {data.project.advisor?.name || 'Belum ditentukan'}
                 </strong>{' '}
-                • Periode {data.project.period.academic_year}{' '}
-                {Number(data.project.period.semester) === 1 ? 'Ganjil' : 'Genap'}
+                • Tahun ajaran {data.project.period.academic_year}
               </p>
             </div>
             {data.project.is_published && (
@@ -407,7 +405,9 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
                   </strong>
                   <p className="admin-help">
                     Status:{' '}
-                    <span className="admin-status-label is-active">
+                    <span
+                      className={`admin-status-label ${['approved', 'published'].includes(activeStage.status) ? 'is-success' : ''} ${activeStage.status === 'revision_needed' ? 'is-danger' : ''}`}
+                    >
                       {STAGE_STATUS_LABELS[activeStage.status] ||
                         activeStage.status}
                     </span>{' '}
@@ -713,13 +713,12 @@ export default function ProjectsPage() {
           </select>
         </div>
         <div>
-          <label htmlFor="projects-period">Periode</label>
+          <label htmlFor="projects-period">Tahun ajaran</label>
           <select id="projects-period" name="period_id">
-            <option value="">Semua periode</option>
+            <option value="">Semua tahun ajaran</option>
             {(periods.payload?.data || []).map((period) => (
               <option key={period.id} value={period.id}>
-                {period.academic_year}{' '}
-                {Number(period.semester) === 1 ? 'Ganjil' : 'Genap'}
+                {period.academic_year}
               </option>
             ))}
           </select>
@@ -767,11 +766,8 @@ export default function ProjectsPage() {
                     <td>
                       <strong>{group.title}</strong>
                       <span className="admin-cell-secondary">
-                        {group.team_name || 'Tanpa nama tim'} •{' '}
-                        {group.period.academic_year}{' '}
-                        {Number(group.period.semester) === 1
-                          ? 'Ganjil'
-                          : 'Genap'}
+                        {group.team_name || 'Tanpa nama tim'} • Tahun ajaran{' '}
+                        {group.period.academic_year}
                       </span>
                       {group.members?.length > 0 && (
                         <span className="admin-cell-secondary">
@@ -789,7 +785,11 @@ export default function ProjectsPage() {
                       )}
                     </td>
                     <td>
-                      {statusNames[group.status] || group.status}
+                      <span
+                        className={`admin-status-label ${group.is_published || group.status === 'published' || group.status === 'approved' ? 'is-success' : ''} ${group.status === 'revision_needed' ? 'is-danger' : ''}`}
+                      >
+                        {statusNames[group.status] || group.status}
+                      </span>
                       <span className="admin-cell-secondary">
                         {group.is_published
                           ? 'Tampil di katalog'
@@ -801,7 +801,7 @@ export default function ProjectsPage() {
                         {group.stages.map((stage) => (
                           <span
                             key={stage.stage_no}
-                            className={`admin-status-label ${stage.status === 'approved' ? 'is-active' : ''} ${stage.penalty.applied || stage.overdue ? 'is-late' : ''}`}
+                            className={`admin-status-label ${stage.status === 'approved' ? 'is-success' : ''} ${stage.status === 'revision_needed' ? 'is-danger' : ''} ${stage.penalty.applied || stage.overdue ? 'is-late' : ''}`}
                             title={`Form ${stage.stage_no}: ${STAGE_STATUS_LABELS[stage.status] || stage.status}`}
                           >
                             F{stage.stage_no}:{' '}

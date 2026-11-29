@@ -25,7 +25,6 @@ function MasterEditor({ resource, record, onClose, onSaved }) {
       resource === 'periods'
         ? {
             academic_year: form.get('academic_year'),
-            semester: Number(form.get('semester')),
           }
         : { name: form.get('name').trim() }
     if (resource === 'categories') body.is_active = form.has('is_active')
@@ -63,17 +62,6 @@ function MasterEditor({ resource, record, onClose, onSaved }) {
                 pattern="[0-9]{4}/[0-9]{4}"
                 required
               />
-            </div>
-            <div>
-              <label htmlFor="master-semester">Semester</label>
-              <select
-                id="master-semester"
-                name="semester"
-                defaultValue={record.semester || 1}
-              >
-                <option value="1">Ganjil</option>
-                <option value="2">Genap</option>
-              </select>
             </div>
           </>
         ) : (
@@ -130,7 +118,7 @@ function DeleteRecord({ resource, record, onClose, onSaved }) {
     >
       <form className="admin-form" onSubmit={submit}>
         <p>
-          {record.name || `${record.academic_year} semester ${record.semester}`}
+          {record.name || record.academic_year}
         </p>
         <p className="admin-help">
           {deactivate
@@ -191,14 +179,13 @@ export default function MasterDataPage({ resource }) {
               <tr>
                 <th>ID</th>
                 <th>{resource === 'periods' ? 'Tahun akademik' : 'Nama'}</th>
-                {resource === 'periods' && <th>Semester</th>}
                 {resource === 'categories' && <th>Status</th>}
                 <th>Aksi</th>
               </tr>
             </thead>
             <tbody>
               {!result.payload.data.length && (
-                <EmptyRow columns={resource === 'study-programs' ? 3 : 4} />
+                <EmptyRow columns={resource === 'categories' ? 4 : 3} />
               )}
               {result.payload.data.map((record) => (
                 <tr key={record.id}>
@@ -206,9 +193,6 @@ export default function MasterDataPage({ resource }) {
                   <td>
                     <strong>{record.name || record.academic_year}</strong>
                   </td>
-                  {resource === 'periods' && (
-                    <td>{record.semester === 1 ? 'Ganjil' : 'Genap'}</td>
-                  )}
                   {resource === 'categories' && (
                     <td>{record.is_active ? 'Aktif' : 'Nonaktif'}</td>
                   )}

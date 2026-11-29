@@ -22,7 +22,7 @@ function ReviewActions({ stage, canReview, onDone }) {
   const reviewable =
     canReview &&
     !stage.locked &&
-    ['submitted', 'under_review', 'resubmitted'].includes(stage.status)
+    stage.status === 'submitted'
   async function send(event, target, body) {
     event.preventDefault()
     setBusy(true)
@@ -70,7 +70,11 @@ function ReviewActions({ stage, canReview, onDone }) {
             >
               Setujui form
             </button>
-            <button type="button" onClick={() => setAction('request-revision')}>
+            <button
+              className="wf-danger-outline"
+              type="button"
+              onClick={() => setAction('request-revision')}
+            >
               Minta revisi
             </button>
             {!stage.checklist.complete && (
@@ -231,7 +235,7 @@ export default function AdvisorReview() {
   const stage =
     stages.find((item) => String(item.stage_no) === search.get('form')) ||
     stages.find((item) =>
-      ['submitted', 'under_review', 'resubmitted'].includes(item.status),
+      item.status === 'submitted',
     ) ||
     stages[0]
   const safeVideo = /^https?:\/\//i.test(project.form4_video_url || '')

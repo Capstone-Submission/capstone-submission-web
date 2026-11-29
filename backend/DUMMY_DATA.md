@@ -28,7 +28,7 @@ Judul di database memiliki awalan `[DEMO]`.
 | Peta Transit Aksesibel            | Lintas Kota    | AI               | Sistem Informasi                 | `published`    |
 | Sensor Kualitas Udara Ruang       | Ruang Bernapas | IoT, Health Care | Sistem Informasi dan Informatika | `published`    |
 | Analisis Keamanan Jaringan Kampus | Demo Security  | Cyber Security   | Informatika                      | `draft`        |
-| Asisten Penjadwalan Ruang         | Demo Review    | AI               | Sistem Informasi                 | `under_review` |
+| Asisten Penjadwalan Ruang         | Demo Review    | AI               | Sistem Informasi                 | `submitted`    |
 
 Katalog Public menampilkan enam proyek terbit. Dua proyek lainnya dipakai untuk mengecek bahwa proyek yang belum dipublikasikan menghasilkan 404 pada endpoint detail publik. Advisor awal semua proyek adalah `DUMMY-STAFF-1`. Akun `DUMMY-STAFF-2` dapat dipakai untuk mencoba penggantian advisor melalui Admin.
 
@@ -36,7 +36,7 @@ Katalog Public menampilkan enam proyek terbit. Dua proyek lainnya dipakai untuk 
 
 - Kategori meliputi AI, Cyber Security, IoT, dan Health Care.
 - Program studi meliputi Informatika dan Sistem Informasi.
-- Periode meliputi 2025/2026 semester 1, 2025/2026 semester 2, dan 2026/2027 semester 1.
+- Periode meliputi tahun ajaran 2025/2026 dan 2026/2027.
 - Tahap formulir meliputi Form 1 sampai Form 5.
 
 ID numerik mengikuti database setempat. Gunakan respons seed atau endpoint master data untuk mendapatkan ID yang akan dipakai dalam request.

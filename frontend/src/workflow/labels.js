@@ -16,11 +16,16 @@ export const statusLabels = {
   not_started: 'Belum mulai',
   draft: 'Draft',
   submitted: 'Menunggu review',
-  under_review: 'Dalam review',
   revision_needed: 'Perlu revisi',
   resubmitted: 'Diajukan ulang',
   approved: 'Disetujui',
   published: 'Terbit',
+}
+export function advisorGroupStatus(group) {
+  const activeStage = group.stages.find(
+    (stage) => stage.is_active && stage.status !== 'approved',
+  )
+  return activeStage?.status || group.status
 }
 export const documentLabels = {
   individual_report: 'Individual Report',

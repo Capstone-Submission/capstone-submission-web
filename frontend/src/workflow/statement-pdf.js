@@ -120,9 +120,7 @@ export async function createStatementPdf({ project, city, date, declaration }) {
   paragraph(project.title)
   paragraph(`Kelompok: ${project.team_name || '-'}`)
   paragraph(`Advisor: ${project.advisor?.name || '-'}`)
-  paragraph(
-    `Periode: ${project.period.academic_year} / Semester ${project.period.semester}`,
-  )
+  paragraph(`Tahun ajaran: ${project.period.academic_year}`)
   paragraph('Anggota kelompok', { face: heading, gap: 3 })
   project.members.forEach((member, index) =>
     paragraph(

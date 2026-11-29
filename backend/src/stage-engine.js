@@ -21,7 +21,6 @@ export const STAGE_STATUS = Object.freeze({
   NOT_STARTED: 'not_started',
   DRAFT: 'draft',
   SUBMITTED: 'submitted',
-  UNDER_REVIEW: 'under_review',
   REVISION_NEEDED: 'revision_needed',
   APPROVED: 'approved',
 })
@@ -29,13 +28,16 @@ export const STAGE_STATUS = Object.freeze({
 export const STAGE_ACTION = Object.freeze({
   SAVE_DRAFT: 'save_draft',
   SUBMIT: 'submit',
-  START_REVIEW: 'start_review',
   APPROVE: 'approve',
   REQUEST_REVISION: 'request_revision',
 })
 
-// The admin status override still writes these project-level values into stages.
-const LEGACY_STATUS = { resubmitted: 'submitted', published: 'approved' }
+// Normalize statuses retained in records from earlier workflow versions.
+const LEGACY_STATUS = {
+  under_review: 'submitted',
+  resubmitted: 'submitted',
+  published: 'approved',
+}
 
 export function normalizeStatus(status) {
   if (!status) return STAGE_STATUS.NOT_STARTED
@@ -48,12 +50,6 @@ const TRANSITIONS = {
   revision_needed: { save_draft: 'revision_needed', submit: 'submitted' },
   submitted: {
     save_draft: 'submitted',
-    start_review: 'under_review',
-    approve: 'approved',
-    request_revision: 'revision_needed',
-  },
-  under_review: {
-    save_draft: 'under_review',
     approve: 'approved',
     request_revision: 'revision_needed',
   },
@@ -199,7 +195,6 @@ export async function loadStageStates(db, projectId, now = new Date()) {
 }
 
 const REVIEW_ACTIONS = [
-  STAGE_ACTION.START_REVIEW,
   STAGE_ACTION.APPROVE,
   STAGE_ACTION.REQUEST_REVISION,
 ]
@@ -207,7 +202,6 @@ const REVIEW_ACTIONS = [
 // Project-level status follows the LAST active form only.
 const PROJECT_STATUS_BY_ACTION = {
   submit: 'submitted',
-  start_review: 'under_review',
   request_revision: 'revision_needed',
   approve: 'published',
 }

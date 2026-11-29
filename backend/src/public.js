@@ -31,12 +31,12 @@ const catalogQuery = z.strictObject({
 })
 
 const releaseYearExpr =
-  '(SUBSTRING(pe.academic_year, 1, 4)::int + CASE WHEN pe.semester = 2 THEN 1 ELSE 0 END)'
+  'SUBSTRING(pe.academic_year, 6, 4)::int'
 
 const publicProjectColumns = `p.id, p.title, p.overview, p.team_name, p.thumbnail_url,
   p.youtube_url, p.form4_video_url, p.created_at,
   ${releaseYearExpr} AS release_year,
-  jsonb_build_object('id', pe.id::text, 'academic_year', pe.academic_year, 'semester', pe.semester, 'release_year', ${releaseYearExpr}) AS period,
+  jsonb_build_object('id', pe.id::text, 'academic_year', pe.academic_year, 'release_year', ${releaseYearExpr}) AS period,
   CASE WHEN a.id IS NOT NULL THEN jsonb_build_object('id', a.id::text, 'name', a.name) END AS advisor,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('id', c.id::text, 'name', c.name) ORDER BY c.name)
     FROM project_categories pc JOIN categories c ON c.id = pc.category_id
@@ -153,9 +153,8 @@ export function publicRouter(pool) {
 
   router.get('/periods', async (request, response) => {
     const { rows } = await pool.query(
-      `SELECT id, academic_year, semester,
-        (SUBSTRING(academic_year, 1, 4)::int + CASE WHEN semester = 2 THEN 1 ELSE 0 END) AS release_year
-      FROM periods ORDER BY academic_year DESC, semester DESC, id DESC`,
+      `SELECT id, academic_year, SUBSTRING(academic_year, 6, 4)::int AS release_year
+      FROM periods ORDER BY academic_year DESC, id DESC`,
     )
     response.json({ data: rows })
   })

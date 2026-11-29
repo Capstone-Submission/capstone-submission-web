@@ -20,8 +20,8 @@ function createWorkflowMockPool() {
       { id: '6', student_staff_id: 'STU-3', name: 'Outsider Student', role: 'student', study_program_id: '1', email: 'stu3@example.invalid', is_active: true },
     ],
     periods: [
-      { id: '1', academic_year: '2025/2026', semester: 1 },
-      { id: '2', academic_year: '2026/2027', semester: 1 },
+      { id: '1', academic_year: '2025/2026' },
+      { id: '2', academic_year: '2026/2027' },
     ],
     studyPrograms: [{ id: '1', name: 'Informatika' }],
     categories: [{ id: '1', name: 'AI' }],
@@ -144,12 +144,12 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows, rowCount: rows.length })
     }
 
-    if (q.startsWith('SELECT id, academic_year, semester FROM periods WHERE id = $1')) {
+    if (q.startsWith('SELECT id, academic_year FROM periods WHERE id = $1')) {
       const pe = state.periods.find((p) => p.id === String(params[0]))
       return Promise.resolve({ rows: pe ? [{ ...pe }] : [], rowCount: pe ? 1 : 0 })
     }
 
-    if (q.startsWith('SELECT id, academic_year, semester FROM periods ORDER BY')) {
+    if (q.startsWith('SELECT id, academic_year FROM periods ORDER BY')) {
       return Promise.resolve({ rows: [...state.periods].reverse(), rowCount: state.periods.length })
     }
 
@@ -252,7 +252,7 @@ function createWorkflowMockPool() {
       return Promise.resolve({
         rows: [{
           ...p,
-          period: { id: pe.id, academic_year: pe.academic_year, semester: pe.semester },
+          period: { id: pe.id, academic_year: pe.academic_year },
           advisor: a ? { id: a.id, name: a.name, student_staff_id: a.student_staff_id, is_active: a.is_active } : null,
           categories: [{ id: '1', name: 'AI' }],
           members,
@@ -559,7 +559,7 @@ function createWorkflowMockPool() {
         const a = state.users.find((u) => u.id === p.advisor_id)
         return {
           ...p,
-          period: { id: pe.id, academic_year: pe.academic_year, semester: pe.semester },
+          period: { id: pe.id, academic_year: pe.academic_year },
           advisor: a ? { id: a.id, name: a.name, is_active: a.is_active } : null,
           members: state.projectMembers
             .filter((m) => m.project_id === p.id)
