@@ -240,9 +240,15 @@ export async function listProjectGroups(
   }
 
   const projectIds = projects.map((project) => project.id)
-  const [stagesRes, subsRes, extRes] = await Promise.all([
+  const periodIds = [...new Set(projects.map((project) => project.period.id))]
+  const [stagesRes, periodDeadlinesRes, subsRes, extRes] = await Promise.all([
     db.query(
       'SELECT id, stage_no, name, default_deadline, is_active, late_penalty_percent FROM form_stages ORDER BY stage_no',
+    ),
+    db.query(
+      `SELECT period_id, stage_id, deadline, is_active, late_penalty_percent
+      FROM period_form_deadlines WHERE period_id = ANY($1::bigint[])`,
+      [periodIds],
     ),
     db.query(
       `SELECT id, project_id, stage_id, status, submitted_at, deadline_at, is_late, penalty_percent
@@ -257,8 +263,23 @@ export async function listProjectGroups(
   ])
 
   const rows = projects.map((project) => {
+    const periodDeadlines = periodDeadlinesRes.rows.filter(
+      (row) => String(row.period_id) === String(project.period.id),
+    )
+    const periodStages = stagesRes.rows.map((stage) => {
+      const override = periodDeadlines.find(
+        (row) => String(row.stage_id) === String(stage.id),
+      )
+      if (!override) return stage
+      return {
+        ...stage,
+        default_deadline: override.deadline,
+        is_active: override.is_active,
+        late_penalty_percent: override.late_penalty_percent,
+      }
+    })
     const stages = computeStageStates({
-      stages: stagesRes.rows,
+      stages: periodStages,
       submissions: subsRes.rows.filter(
         (sub) => String(sub.project_id) === String(project.id),
       ),

@@ -19,7 +19,10 @@ function createWorkflowMockPool() {
       { id: '5', student_staff_id: 'STU-2', name: 'Member Student', role: 'student', study_program_id: '1', email: 'stu2@example.invalid', is_active: true },
       { id: '6', student_staff_id: 'STU-3', name: 'Outsider Student', role: 'student', study_program_id: '1', email: 'stu3@example.invalid', is_active: true },
     ],
-    periods: [{ id: '1', academic_year: '2025/2026', semester: 1 }],
+    periods: [
+      { id: '1', academic_year: '2025/2026', semester: 1 },
+      { id: '2', academic_year: '2026/2027', semester: 1 },
+    ],
     studyPrograms: [{ id: '1', name: 'Informatika' }],
     categories: [{ id: '1', name: 'AI' }],
     projects: [
@@ -49,6 +52,7 @@ function createWorkflowMockPool() {
       { id: '4', stage_no: 4, name: 'Form 4', default_deadline: '2030-03-10T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
       { id: '5', stage_no: 5, name: 'Form 5', default_deadline: '2030-04-10T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
     ],
+    periodFormDeadlines: [],
     stageSubmissions: [],
     documents: [],
     extensions: [],
@@ -69,7 +73,10 @@ function createWorkflowMockPool() {
         id: '1',
         title: 'Peer Eval Dummy',
         description: 'Demo',
-        criteria: [{ key: 'contribution', label: 'Contribution', min_score: 1, max_score: 5 }],
+        criteria: [
+          { key: 'contribution', label: 'Contribution', type: 'rating', min_score: 1, max_score: 5, required: true },
+          { key: 'feedback', label: 'Feedback Essay', type: 'essay', required: false, max_length: 1000 },
+        ],
         is_active: true,
         created_by: '1',
         created_at: new Date().toISOString(),
@@ -92,6 +99,102 @@ function createWorkflowMockPool() {
     if (q.includes('FROM users WHERE id = $1 AND is_active')) {
       const user = state.users.find((u) => u.id === String(params[0]) && u.is_active)
       return Promise.resolve({ rows: user ? [{ ...user }] : [], rowCount: user ? 1 : 0 })
+    }
+
+    if (q.includes('FROM form_stages fs LEFT JOIN projects p ON p.id = $1 LEFT JOIN period_form_deadlines pfd')) {
+      const project = state.projects.find((p) => p.id === String(params[0]))
+      const rows = [...state.formStages]
+        .sort((a, b) => a.stage_no - b.stage_no)
+        .map((stage) => {
+          const ov = project
+            ? state.periodFormDeadlines.find(
+                (r) => r.period_id === project.period_id && r.stage_id === stage.id,
+              )
+            : null
+          return {
+            id: stage.id,
+            stage_no: stage.stage_no,
+            name: stage.name,
+            default_deadline: ov ? ov.deadline : stage.default_deadline,
+            is_active: ov ? ov.is_active : stage.is_active,
+            late_penalty_percent: ov ? ov.late_penalty_percent : stage.late_penalty_percent,
+          }
+        })
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('SELECT fs.id AS stage_id, fs.stage_no, fs.name')) {
+      const periodId = String(params[0])
+      const rows = [...state.formStages]
+        .sort((a, b) => a.stage_no - b.stage_no)
+        .map((stage) => {
+          const ov = state.periodFormDeadlines.find(
+            (r) => r.period_id === periodId && r.stage_id === stage.id,
+          )
+          return {
+            stage_id: stage.id,
+            stage_no: stage.stage_no,
+            name: stage.name,
+            deadline: ov ? ov.deadline : stage.default_deadline,
+            is_active: ov ? ov.is_active : stage.is_active,
+            late_penalty_percent: ov ? ov.late_penalty_percent : stage.late_penalty_percent,
+            is_customized: Boolean(ov),
+          }
+        })
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('SELECT id, academic_year, semester FROM periods WHERE id = $1')) {
+      const pe = state.periods.find((p) => p.id === String(params[0]))
+      return Promise.resolve({ rows: pe ? [{ ...pe }] : [], rowCount: pe ? 1 : 0 })
+    }
+
+    if (q.startsWith('SELECT id, academic_year, semester FROM periods ORDER BY')) {
+      return Promise.resolve({ rows: [...state.periods].reverse(), rowCount: state.periods.length })
+    }
+
+    if (q === 'SELECT period_id, stage_id, deadline, is_active, late_penalty_percent FROM period_form_deadlines') {
+      return Promise.resolve({ rows: state.periodFormDeadlines, rowCount: state.periodFormDeadlines.length })
+    }
+
+    if (q.includes('WHERE period_id = ANY($1::bigint[])') && q.includes('period_form_deadlines')) {
+      const ids = (params[0] || []).map(String)
+      const rows = state.periodFormDeadlines.filter((r) => ids.includes(r.period_id))
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('SELECT stage_id, deadline, is_active, late_penalty_percent FROM period_form_deadlines WHERE period_id = $1 FOR UPDATE')) {
+      const rows = state.periodFormDeadlines.filter((r) => r.period_id === String(params[0]))
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('UPDATE form_stages SET name = $1 WHERE id = $2')) {
+      const st = state.formStages.find((s) => s.id === String(params[1]))
+      if (st) st.name = params[0]
+      return Promise.resolve({ rows: st ? [{ ...st }] : [], rowCount: st ? 1 : 0 })
+    }
+
+    if (q.startsWith('INSERT INTO period_form_deadlines')) {
+      const [periodId, stageId, deadline, isActive, penalty] = params
+      const existing = state.periodFormDeadlines.find(
+        (r) => r.period_id === String(periodId) && r.stage_id === String(stageId),
+      )
+      if (existing) {
+        existing.deadline = deadline
+        existing.is_active = isActive
+        existing.late_penalty_percent = String(penalty)
+        return Promise.resolve({ rows: [{ ...existing }], rowCount: 1 })
+      }
+      const row = {
+        id: nextId(),
+        period_id: String(periodId),
+        stage_id: String(stageId),
+        deadline,
+        is_active: isActive,
+        late_penalty_percent: String(penalty),
+      }
+      state.periodFormDeadlines.push(row)
+      return Promise.resolve({ rows: [{ ...row }], rowCount: 1 })
     }
 
     if (q.startsWith('SELECT id, stage_no, name, default_deadline, is_active, late_penalty_percent FROM form_stages ORDER BY stage_no')) {
@@ -473,9 +576,21 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: state.extensions, rowCount: state.extensions.length })
     }
 
-    if (q.startsWith('SELECT id, stage_no, default_deadline FROM form_stages WHERE stage_no = $1')) {
-      const stage = state.formStages.find((s) => s.stage_no === Number(params[0]))
-      return Promise.resolve({ rows: stage ? [{ ...stage }] : [], rowCount: stage ? 1 : 0 })
+    if (q.includes('FROM form_stages fs JOIN projects p ON p.id = $1 LEFT JOIN period_form_deadlines pfd')) {
+      const project = state.projects.find((p) => p.id === String(params[0]))
+      const stage = state.formStages.find((s) => s.stage_no === Number(params[1]))
+      if (!project || !stage) return Promise.resolve({ rows: [], rowCount: 0 })
+      const ov = state.periodFormDeadlines.find(
+        (r) => r.period_id === project.period_id && r.stage_id === stage.id,
+      )
+      return Promise.resolve({
+        rows: [{
+          id: stage.id,
+          stage_no: stage.stage_no,
+          default_deadline: ov ? ov.deadline : stage.default_deadline,
+        }],
+        rowCount: 1,
+      })
     }
 
     if (q.startsWith('INSERT INTO deadline_extensions')) {
@@ -552,11 +667,36 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: state.questionnaires, rowCount: state.questionnaires.length })
     }
 
+    if (q.startsWith('SELECT id, title, description, criteria, is_active FROM peer_review_questionnaires WHERE id = $1')) {
+      const item = state.questionnaires.find((qn) => qn.id === String(params[0]))
+      return Promise.resolve({ rows: item ? [{ ...item }] : [], rowCount: item ? 1 : 0 })
+    }
+
     if (q.startsWith('UPDATE peer_review_questionnaires SET is_active = FALSE')) {
       state.questionnaires.forEach((item) => {
-        item.is_active = false
+        if (!q.includes('WHERE id <> $1') || item.id !== String(params[0])) {
+          item.is_active = false
+        }
       })
       return Promise.resolve({ rows: [], rowCount: 1 })
+    }
+
+    if (q.startsWith('UPDATE peer_review_questionnaires SET')) {
+      const id = String(params[params.length - 1])
+      const item = state.questionnaires.find((qn) => qn.id === id)
+      if (!item) return Promise.resolve({ rows: [], rowCount: 0 })
+      const setPart = q.match(/SET (.+) WHERE id =/)[1]
+      let pIdx = 0
+      setPart.split(',').forEach((part) => {
+        const col = part.split('=')[0].trim()
+        if (part.includes('NOW()')) {
+          item[col] = new Date()
+        } else {
+          item[col] = col === 'criteria' ? JSON.parse(params[pIdx]) : params[pIdx]
+          pIdx += 1
+        }
+      })
+      return Promise.resolve({ rows: [{ ...item }], rowCount: 1 })
     }
 
     if (q.startsWith('INSERT INTO peer_review_questionnaires')) {
@@ -601,7 +741,7 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: exists ? [{ '?column?': 1 }] : [], rowCount: exists ? 1 : 0 })
     }
 
-    if (q.startsWith('SELECT id, reviewed_user_id, scores, comments, created_at, updated_at FROM peer_review_responses')) {
+    if (q.startsWith('SELECT id, reviewed_user_id, scores, answers, comments, created_at, updated_at FROM peer_review_responses')) {
       const rows = state.peerResponses.filter(
         (r) =>
           r.questionnaire_id === String(params[0]) &&
@@ -621,7 +761,8 @@ function createWorkflowMockPool() {
       )
       if (existing) {
         existing.scores = JSON.parse(params[4])
-        existing.comments = params[5]
+        existing.answers = JSON.parse(params[5])
+        existing.comments = params[6]
         existing.updated_at = new Date()
         return Promise.resolve({ rows: [{ ...existing }], rowCount: 1 })
       }
@@ -632,7 +773,8 @@ function createWorkflowMockPool() {
         reviewer_id: String(params[2]),
         reviewed_user_id: String(params[3]),
         scores: JSON.parse(params[4]),
-        comments: params[5],
+        answers: JSON.parse(params[5]),
+        comments: params[6],
         created_at: new Date(),
         updated_at: new Date(),
       }
@@ -729,24 +871,51 @@ async function uploadReq(stageNo, userId, filename, bytes, extra = {}) {
   return { status: res.status, body: text ? JSON.parse(text) : null }
 }
 
-test('admin configures form deadlines and student sees updated stages', async () => {
+test('admin configures per-period form deadlines and student sees their period deadlines', async () => {
   assert.equal((await jsonReq('GET', '/admin/form-stages', undefined, '4')).status, 403)
-  const list = await jsonReq('GET', '/admin/form-stages', undefined, '1')
-  assert.equal(list.status, 200)
-  assert.equal(list.body.data.length, 5)
+  assert.equal((await jsonReq('GET', '/admin/period-form-deadlines', undefined, '4')).status, 403)
 
-  const patch = await jsonReq(
-    'PATCH',
-    '/admin/form-stages/1',
-    { name: 'Form 1 — Proposal Updated', default_deadline: '2031-01-10T10:00:00+07:00' },
+  const overview = await jsonReq('GET', '/admin/period-form-deadlines', undefined, '1')
+  assert.equal(overview.status, 200)
+  assert.equal(overview.body.data.length, 2)
+  assert.equal(overview.body.data[0].stages.length, 5)
+
+  // Period 1 sets Form 1 deadline & name; Period 2 keeps a completely separate Form 1 deadline
+  const putPeriod1 = await jsonReq(
+    'PUT',
+    '/admin/periods/1/form-deadlines',
+    {
+      stages: [
+        { stage_no: 1, name: 'Form 1 — Proposal Updated', deadline: '2031-01-10T10:00:00+07:00', is_active: true, late_penalty_percent: 5 },
+      ],
+    },
     '1',
   )
-  assert.equal(patch.status, 200)
-  assert.equal(patch.body.data.name, 'Form 1 — Proposal Updated')
+  assert.equal(putPeriod1.status, 200)
+  assert.equal(putPeriod1.body.data.stages[0].name, 'Form 1 — Proposal Updated')
 
+  const putPeriod2 = await jsonReq(
+    'PUT',
+    '/admin/periods/2/form-deadlines',
+    {
+      stages: [
+        { stage_no: 1, deadline: '2032-05-01T10:00:00+07:00', is_active: true, late_penalty_percent: 10 },
+      ],
+    },
+    '1',
+  )
+  assert.equal(putPeriod2.status, 200)
+  assert.equal(putPeriod2.body.data.stages[0].late_penalty_percent, 10)
+
+  const p2Detail = await jsonReq('GET', '/admin/periods/2/form-deadlines', undefined, '1')
+  assert.equal(p2Detail.status, 200)
+  assert.equal(p2Detail.body.data.stages[0].deadline, '2032-05-01T03:00:00.000Z')
+
+  // Student project belongs to Period 1 -> receives Period 1 Form 1 deadline (not Period 2)
   const studentStages = await jsonReq('GET', '/student/project/stages', undefined, '4')
   assert.equal(studentStages.status, 200)
   assert.equal(studentStages.body.data.stages[0].name, 'Form 1 — Proposal Updated')
+  assert.equal(studentStages.body.data.stages[0].deadline, '2031-01-10T03:00:00.000Z')
   assert.equal(studentStages.body.data.stages[1].locked, true)
 })
 
@@ -874,30 +1043,67 @@ test('student draft/submit, advisor review, admin extension, take-down, and chan
   assert.equal(pool.state.projects[0].is_published, false)
 })
 
-test('peer review questionnaire restricts self-review and hides raw responses from unassigned staff', async () => {
+test('peer review questionnaire supports rating + essay questions and hides raw responses from unassigned staff', async () => {
+  // Admin creates a questionnaire containing both rating and required essay questions
+  const createdQ = await jsonReq(
+    'POST',
+    '/admin/peer-reviews/questionnaires',
+    {
+      title: 'Peer Eval Mixed',
+      description: 'Includes rating and essay',
+      criteria: [
+        { key: 'contribution', label: 'Contribution', type: 'rating', min_score: 1, max_score: 5, required: true },
+        { key: 'feedback', label: 'Essay Feedback', type: 'essay', required: true, max_length: 1000 },
+      ],
+      is_active: true,
+    },
+    '1',
+  )
+  assert.equal(createdQ.status, 201)
+  assert.equal(createdQ.body.data.criteria[1].type, 'essay')
+
   // Self-review rejected
   assert.equal(
     (
       await jsonReq(
         'POST',
         '/student/peer-review',
-        { reviewed_user_id: '4', scores: { contribution: 5 }, comments: 'Self' },
+        { reviewed_user_id: '4', scores: { contribution: 5 }, answers: { feedback: 'Self' }, comments: 'Self' },
         '4',
       )
     ).status,
     400,
   )
 
-  // Leader reviews teammate
+  // Missing required essay answer rejected
+  assert.equal(
+    (
+      await jsonReq(
+        'POST',
+        '/student/peer-review',
+        { reviewed_user_id: '5', scores: { contribution: 4 }, comments: 'No essay' },
+        '4',
+      )
+    ).status,
+    400,
+  )
+
+  // Leader reviews teammate with rating score + essay answer
   const pr = await jsonReq(
     'POST',
     '/student/peer-review',
-    { reviewed_user_id: '5', scores: { contribution: 4 }, comments: 'Solid help' },
+    {
+      reviewed_user_id: '5',
+      scores: { contribution: 4 },
+      answers: { feedback: 'Great teamwork and clean PRs' },
+      comments: 'Solid help',
+    },
     '4',
   )
   assert.equal(pr.status, 201)
+  assert.equal(pr.body.data.answers.feedback, 'Great teamwork and clean PRs')
 
-  // Unassigned staff sees summary ONLY (no raw responses)
+  // Unassigned staff sees numeric summary ONLY (no raw responses/essay answers)
   const staffView = await jsonReq('GET', '/advisor/groups/10/peer-review', undefined, '3')
   assert.equal(staffView.status, 200)
   assert.equal(staffView.body.data.responses, undefined)
@@ -906,12 +1112,14 @@ test('peer review questionnaire restricts self-review and hides raw responses fr
     4,
   )
 
-  // Assigned advisor and Admin see summary + raw responses
+  // Assigned advisor and Admin see summary + raw responses including essay answers
   const advisorView = await jsonReq('GET', '/advisor/groups/10/peer-review', undefined, '2')
   assert.equal(advisorView.status, 200)
   assert.equal(advisorView.body.data.responses.length, 1)
+  assert.equal(advisorView.body.data.responses[0].answers.feedback, 'Great teamwork and clean PRs')
 
   const adminView = await jsonReq('GET', '/admin/groups/10/peer-review', undefined, '1')
   assert.equal(adminView.status, 200)
   assert.equal(adminView.body.data.responses.length, 1)
+  assert.equal(adminView.body.data.responses[0].answers.feedback, 'Great teamwork and clean PRs')
 })

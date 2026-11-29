@@ -64,6 +64,17 @@ export function masterDataRouter(pool) {
           fields.map((field) => data[field]),
         )
         const created = result.rows[0]
+        if (table === 'periods') {
+          await client.query(
+            `INSERT INTO period_form_deadlines (
+              period_id, stage_id, deadline, is_active, late_penalty_percent
+            )
+            SELECT $1, id, NULL, TRUE, late_penalty_percent
+            FROM form_stages
+            ON CONFLICT (period_id, stage_id) DO NOTHING`,
+            [created.id],
+          )
+        }
         await audit(
           client,
           request.user.id,
