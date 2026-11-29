@@ -1,17 +1,39 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { homeForRole, login } from './session.js'
 
 function EyeIcon({ visible }) {
   return visible ? (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+    >
       <path d="M3 3l18 18" strokeLinecap="round" />
       <path d="M10.58 10.58a2 2 0 0 0 2.83 2.83" strokeLinecap="round" />
-      <path d="M9.36 5.36A10.7 10.7 0 0 1 12 5c5.52 0 9.27 4.2 10 7-.35 1.32-1.26 3.06-2.73 4.47" strokeLinecap="round" />
-      <path d="M6.61 6.61C4.3 8.15 2.74 10.37 2 12c.73 2.8 4.48 7 10 7 1.67 0 3.21-.39 4.56-1.03" strokeLinecap="round" />
+      <path
+        d="M9.36 5.36A10.7 10.7 0 0 1 12 5c5.52 0 9.27 4.2 10 7-.35 1.32-1.26 3.06-2.73 4.47"
+        strokeLinecap="round"
+      />
+      <path
+        d="M6.61 6.61C4.3 8.15 2.74 10.37 2 12c.73 2.8 4.48 7 10 7 1.67 0 3.21-.39 4.56-1.03"
+        strokeLinecap="round"
+      />
     </svg>
   ) : (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
-      <path d="M2 12s3.75-7 10-7 10 7 10 7-3.75 7-10 7-10-7-10-7Z" strokeLinejoin="round" />
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+    >
+      <path
+        d="M2 12s3.75-7 10-7 10 7 10 7-3.75 7-10 7-10-7-10-7Z"
+        strokeLinejoin="round"
+      />
       <circle cx="12" cy="12" r="3" />
     </svg>
   )
@@ -33,7 +55,9 @@ export default function Login() {
   useEffect(() => {
     const previousTitle = document.title
     document.title = 'Log in | President University'
-    return () => { document.title = previousTitle }
+    return () => {
+      document.title = previousTitle
+    }
   }, [])
 
   function validate() {
@@ -67,38 +91,20 @@ export default function Login() {
     setIsSubmitting(true)
 
     try {
-      const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:4000'
-      const response = await fetch(`${apiUrl}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          identifier: identifier.trim(),
-          password,
-        }),
-      })
-
-      const data = await response.json().catch(() => ({}))
-
-      if (!response.ok) {
-        setServerError(data.message || data.error || 'Invalid ID or password.')
-        return
-      }
-
-      const token = data.token || data.accessToken
-      if (token) {
-        localStorage.setItem('auth_token', token)
-      }
-      if (data.user) {
-        localStorage.setItem('auth_user', JSON.stringify(data.user))
-      }
-
+      const user = await login(identifier.trim(), password)
       const requested = location.state?.from
-      const destination = typeof requested === 'string' && requested.startsWith('/admin/')
-        ? requested : data.user?.role === 'super_admin' ? '/admin/users' : '/'
+      const home = homeForRole(user.role)
+      const prefix = `/${home.split('/')[1]}`
+      const destination =
+        typeof requested === 'string' &&
+        (requested === prefix || requested.startsWith(`${prefix}/`))
+          ? requested
+          : home
       navigate(destination, { replace: true })
-    } catch {
-      setServerError('Unable to reach the authentication server. Make sure the backend service is running.')
+    } catch (error) {
+      setServerError(
+        error.message || 'Unable to reach the authentication server.',
+      )
     } finally {
       setIsSubmitting(false)
     }
@@ -107,8 +113,12 @@ export default function Login() {
   return (
     <section className="login-page" aria-labelledby="login-heading">
       <div className="login-card">
-        <h1 className="login-title" id="login-heading">Log in</h1>
-        <p className="login-subtitle">Use your student or staff ID to continue.</p>
+        <h1 className="login-title" id="login-heading">
+          Log in
+        </h1>
+        <p className="login-subtitle">
+          Use your student or staff ID to continue.
+        </p>
 
         {noticeMessage && !serverError && (
           <div className="login-info" role="status">
@@ -140,8 +150,14 @@ export default function Login() {
                 clearFieldError('identifier')
               }}
               aria-invalid={Boolean(fieldErrors.identifier)}
-              aria-describedby={fieldErrors.identifier ? 'identifier-error' : undefined}
-              className={fieldErrors.identifier ? 'login-input is-invalid' : 'login-input'}
+              aria-describedby={
+                fieldErrors.identifier ? 'identifier-error' : undefined
+              }
+              className={
+                fieldErrors.identifier
+                  ? 'login-input is-invalid'
+                  : 'login-input'
+              }
             />
             {fieldErrors.identifier && (
               <p className="field-error" id="identifier-error" role="alert">
@@ -167,8 +183,14 @@ export default function Login() {
                   clearFieldError('password')
                 }}
                 aria-invalid={Boolean(fieldErrors.password)}
-                aria-describedby={fieldErrors.password ? 'password-error' : undefined}
-                className={fieldErrors.password ? 'login-input is-invalid' : 'login-input'}
+                aria-describedby={
+                  fieldErrors.password ? 'password-error' : undefined
+                }
+                className={
+                  fieldErrors.password
+                    ? 'login-input is-invalid'
+                    : 'login-input'
+                }
               />
               <button
                 type="button"
@@ -186,7 +208,11 @@ export default function Login() {
             )}
           </div>
 
-          <button className="login-submit" type="submit" disabled={isSubmitting}>
+          <button
+            className="login-submit"
+            type="submit"
+            disabled={isSubmitting}
+          >
             {isSubmitting ? 'Logging in...' : 'Log in'}
           </button>
         </form>

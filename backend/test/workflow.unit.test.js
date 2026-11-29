@@ -436,7 +436,7 @@ function createWorkflowMockPool() {
       const versions = state.documents
         .filter(
           (d) =>
-            d.stage_submission_id === String(params[0]) && d.doc_type === params[1],
+            d.stage_submission_id === String(params[0]) && d.doc_type === params[1] && d.member_id === (params[2] == null ? null : String(params[2])),
         )
         .map((d) => d.version)
       return Promise.resolve({
@@ -445,7 +445,7 @@ function createWorkflowMockPool() {
       })
     }
 
-    if (q.startsWith('SELECT id, size_bytes FROM documents WHERE id = $1 AND stage_submission_id = $2')) {
+    if (q.startsWith('SELECT id, size_bytes, doc_type, member_id FROM documents WHERE id = $1 AND stage_submission_id = $2')) {
       const doc = state.documents.find(
         (d) =>
           d.id === String(params[0]) &&
@@ -453,6 +453,11 @@ function createWorkflowMockPool() {
           d.status === 'active',
       )
       return Promise.resolve({ rows: doc ? [{ ...doc }] : [], rowCount: doc ? 1 : 0 })
+    }
+
+    if (q.startsWith('SELECT id FROM documents WHERE stage_submission_id = $1 AND doc_type = $2')) {
+      const doc = state.documents.find((d) => d.stage_submission_id === String(params[0]) && d.doc_type === params[1] && d.status === 'active' && d.member_id === (params[2] == null ? null : String(params[2])))
+      return Promise.resolve({ rows: doc ? [{ id: doc.id }] : [], rowCount: doc ? 1 : 0 })
     }
 
     if (q.startsWith("UPDATE documents SET status = 'archived' WHERE id = $1")) {
@@ -920,6 +925,10 @@ test('admin configures per-period form deadlines and student sees their period d
 })
 
 test('PDF upload validates %PDF header, enforces max 3 PDFs, versions replacement, and streams with auth', async () => {
+  const untouched = (await fs.readdir(tempUploadDir)).length
+  assert.equal((await uploadReq(1, '6', 'outside.pdf', Buffer.from('%PDF-test'))).status, 404)
+  assert.equal((await uploadReq(6, '4', 'invalid-stage.pdf', Buffer.from('%PDF-test'))).status, 400)
+  assert.equal((await fs.readdir(tempUploadDir)).length, untouched)
   // Fake exe renamed to .pdf must be rejected and deleted from disk
   const fake = await uploadReq(1, '4', 'malware.pdf', Buffer.from('MZ\x90\x00fake-exe'))
   assert.equal(fake.status, 400)
@@ -1008,6 +1017,21 @@ test('student draft/submit, advisor review, admin extension, take-down, and chan
 
   // Leader submits Forms 2..5 and Advisor approves -> publishes project
   for (let n = 2; n <= 5; n += 1) {
+    const validPdf = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n')
+    assert.equal((await jsonReq('POST', `/student/stages/${n}/submit`, {}, '4')).body.error.code, 'DOCUMENTS_INCOMPLETE')
+    if (n === 5) {
+      const types = ['individual_report', 'group_report', 'defense_clearance', 'turnitin_result', 'validated_consultation_sheet', 'chatgpt_zero_result', 'ppt_defense', 'poster', 'installation_guide', 'user_guide_manual']
+      assert.equal((await uploadReq(n, '4', 'unknown.pdf', validPdf, { doc_type: 'unknown' })).status, 400)
+      for (const type of types) assert.equal((await uploadReq(n, '4', `${type}.pdf`, validPdf, { doc_type: type })).status, 201)
+      assert.equal((await uploadReq(n, '4', 'duplicate.pdf', validPdf, { doc_type: 'group_report' })).status, 409)
+      assert.equal((await jsonReq('POST', `/student/stages/${n}/submit`, {}, '4')).body.error.code, 'DOCUMENTS_INCOMPLETE')
+      assert.equal((await uploadReq(n, '5', 'member-report.pdf', validPdf, { doc_type: 'individual_report' })).status, 201)
+      const memberDoc = pool.state.documents.find((doc) => doc.member_id === '102')
+      assert.equal(memberDoc.version, 1)
+      assert.equal((await uploadReq(n, '4', 'replace-other-member.pdf', validPdf, { doc_type: 'individual_report', replace_document_id: memberDoc.id })).status, 403)
+    } else {
+      assert.equal((await uploadReq(n, '4', `form-${n}.pdf`, validPdf)).status, 201)
+    }
     assert.equal((await jsonReq('POST', `/student/stages/${n}/submit`, {}, '4')).status, 200)
     const sub = pool.state.stageSubmissions.find((s) => s.stage_id === String(n))
     assert.equal((await jsonReq('POST', `/advisor/stages/${sub.id}/approve`, {}, '2')).status, 200)

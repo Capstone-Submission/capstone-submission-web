@@ -1,5 +1,6 @@
 import { HttpError } from './errors.js'
 import { computeStageStates, loadStageStates } from './stage-engine.js'
+import { documentChecklist, uploadLimits } from './document-checklist.js'
 
 const projectSummarySql = `
   SELECT p.id, p.title, p.overview, p.team_name, p.status, p.is_published,
@@ -55,6 +56,9 @@ export async function loadProjectWorkflowDetail(
 ) {
   const project = await loadProjectSummary(db, projectId)
   const states = await loadStageStates(db, projectId, now)
+  const settings = await db.query(
+    'SELECT value FROM system_settings WHERE id = 1',
+  )
 
   const submissionsResult = await db.query(
     `SELECT ss.id, ss.stage_id, ss.status, ss.data, ss.submitted_at,
@@ -139,11 +143,14 @@ export async function loadProjectWorkflowDetail(
       submission_id: submissionId,
       data: submission?.data || {},
       submitted_at: submission?.submitted_at || null,
-      reviewed_by: submission?.reviewed_by ? String(submission.reviewed_by) : null,
+      reviewed_by: submission?.reviewed_by
+        ? String(submission.reviewed_by)
+        : null,
       reviewed_by_name: submission?.reviewed_by_name || null,
       reviewed_at: submission?.reviewed_at || null,
       approved_at: submission?.approved_at || null,
       documents: allDocs.filter((doc) => doc.status === 'active'),
+      checklist: documentChecklist(state.stage_no, allDocs, project.members),
       archived_documents: allDocs.filter((doc) => doc.status !== 'active'),
       extensions: extensionsResult.rows.filter(
         (ext) => String(ext.stage_id) === String(state.stage_id),
@@ -164,6 +171,7 @@ export async function loadProjectWorkflowDetail(
   return {
     project,
     stages,
+    upload_limits: uploadLimits(settings.rows[0]?.value),
     history: historyResult.rows,
     comments: commentsResult.rows,
     change_requests: changeRequestsResult.rows,
@@ -194,7 +202,9 @@ export async function listProjectGroups(
   if (status) conditions.push(`p.status = ${add(status)}`)
   if (keyword.trim()) {
     const pattern = add(`%${keyword.trim().replace(/[\\%_]/g, '\\$&')}%`)
-    conditions.push(`(p.title ILIKE ${pattern} OR p.team_name ILIKE ${pattern})`)
+    conditions.push(
+      `(p.title ILIKE ${pattern} OR p.team_name ILIKE ${pattern})`,
+    )
   }
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
@@ -291,8 +301,7 @@ export async function listProjectGroups(
     const lateCount = stages.filter((stage) => stage.penalty.applied).length
     const overdueCount = stages.filter((stage) => stage.overdue).length
     const totalPenalty = stages.reduce(
-      (sum, stage) =>
-        sum + (stage.penalty.applied ? stage.penalty.percent : 0),
+      (sum, stage) => sum + (stage.penalty.applied ? stage.penalty.percent : 0),
       0,
     )
     return {

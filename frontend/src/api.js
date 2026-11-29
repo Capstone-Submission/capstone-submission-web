@@ -1,102 +1,72 @@
-const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(
-  /\/$/,
-  '',
-)
+import {
+  API_BASE,
+  clearSession,
+  getAccessToken,
+  getSession,
+  restoreSession,
+} from './session.js'
 
-const SKIP_REFRESH_PATHS = new Set([
-  '/auth/login',
-  '/auth/refresh',
-  '/auth/logout',
-  '/auth/change-password',
-])
-
-let refreshPromise = null
-
-async function refreshAccessToken() {
-  if (!refreshPromise) {
-    refreshPromise = (async () => {
-      const response = await fetch(`${API_BASE}/api/auth/refresh`, {
-        method: 'POST',
-        credentials: 'include',
-      })
-      const payload =
-        response.status === 204 ? null : await response.json().catch(() => null)
-      if (!response.ok || !payload?.accessToken) {
-        localStorage.removeItem('auth_token')
-        localStorage.removeItem('auth_user')
-        return null
-      }
-      localStorage.setItem('auth_token', payload.accessToken)
-      if (payload.user) {
-        localStorage.setItem('auth_user', JSON.stringify(payload.user))
-      }
-      return payload.accessToken
-    })().finally(() => {
-      refreshPromise = null
-    })
-  }
-  return refreshPromise
-}
-
-async function sendRequest(path, { method, body, signal, contentType, token }) {
-  return fetch(`${API_BASE}/api${path}`, {
-    method,
-    signal,
-    credentials: 'include',
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(body === undefined ? {} : { 'Content-Type': contentType }),
-    },
-    body:
-      body === undefined
-        ? undefined
-        : contentType === 'text/csv'
-          ? body
-          : JSON.stringify(body),
-  })
-}
-
-export async function apiRequest(
+async function request(
   path,
   { method = 'GET', body, signal, contentType = 'application/json' } = {},
 ) {
-  let token = localStorage.getItem('auth_token')
-  let response = await sendRequest(path, {
-    method,
-    body,
-    signal,
-    contentType,
-    token,
-  })
-
+  const protectedPath =
+    !path.startsWith('/public/') && !path.startsWith('/auth/')
+  if (protectedPath && getSession().status === 'restoring')
+    await restoreSession()
+  const multipart = body instanceof FormData
+  const send = (token) =>
+    fetch(`${API_BASE}/api${path}`, {
+      method,
+      signal,
+      credentials: 'include',
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(body === undefined || multipart
+          ? {}
+          : { 'Content-Type': contentType }),
+      },
+      body:
+        body === undefined
+          ? undefined
+          : multipart || contentType === 'text/csv'
+            ? body
+            : JSON.stringify(body),
+    })
+  const token = getAccessToken()
+  let response = await send(token)
   if (
     response.status === 401 &&
-    token &&
-    !SKIP_REFRESH_PATHS.has(path) &&
+    !['/auth/login', '/auth/refresh', '/auth/logout'].includes(path) &&
     !signal?.aborted
   ) {
-    const nextToken = await refreshAccessToken()
-    if (nextToken) {
-      token = nextToken
-      response = await sendRequest(path, {
-        method,
-        body,
-        signal,
-        contentType,
-        token,
-      })
-    }
+    const renewed =
+      getAccessToken() !== token
+        ? getAccessToken()
+        : await restoreSession({ force: true })
+    if (renewed) response = await send(renewed)
+    else if (getSession().error) throw getSession().error
   }
-
-  const payload =
-    response.status === 204 ? null : await response.json().catch(() => null)
   if (!response.ok) {
+    const payload = await response.json().catch(() => null)
     const error = new Error(
       payload?.message || 'Permintaan tidak berhasil. Coba lagi.',
     )
     error.status = response.status
+    error.code = payload?.error?.code
     error.details = payload?.error?.details
+    if (response.status === 401 && protectedPath)
+      clearSession({ broadcast: false })
     throw error
   }
-  return payload
+  return response
+}
+
+export async function apiRequest(path, options) {
+  const response = await request(path, options)
+  return response.status === 204 ? null : response.json()
+}
+
+export async function apiBlob(path, options) {
+  return (await request(path, options)).blob()
 }

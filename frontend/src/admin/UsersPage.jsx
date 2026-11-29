@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { clearSession, updateSessionUser } from '../session.js'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import { adminRequest, queryString, roleNames } from './api.js'
 import useApiResource from '../useApiResource.js'
@@ -233,10 +234,9 @@ export default function UsersPage() {
 
   function saved(text, changedUser) {
     if (changedUser?.id === currentUser.id) {
-      localStorage.setItem('auth_user', JSON.stringify(changedUser))
+      updateSessionUser(changedUser)
       if (!changedUser.is_active) {
-        localStorage.removeItem('auth_user')
-        localStorage.removeItem('auth_token')
+        clearSession()
         navigate('/login', { replace: true })
         return
       }
