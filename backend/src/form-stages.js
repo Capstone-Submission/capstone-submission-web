@@ -1,12 +1,26 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { transaction, audit } from './db.js'
+import { HttpError } from './errors.js'
 import { idSchema, parse, requireRow } from './validation.js'
+import {
+  ALLOWED_REQUIRED_DOCUMENT_TYPES,
+  CONFIGURABLE_DOCUMENT_TYPES,
+  defaultRequiredDocuments,
+  resolveRequiredDocuments,
+} from './document-checklist.js'
+
+const MAX_STAGE_NO = 20
 
 const deadlineValue = z
   .string()
   .datetime({ offset: true })
   .transform((value) => new Date(value).toISOString())
+
+const requiredDocumentsSchema = z
+  .array(z.enum(ALLOWED_REQUIRED_DOCUMENT_TYPES))
+  .max(ALLOWED_REQUIRED_DOCUMENT_TYPES.length)
+  .transform((list) => [...new Set(list)])
 
 const updateStageSchema = z
   .strictObject({
@@ -23,11 +37,12 @@ const updateStageSchema = z
 const periodDeadlineItemSchema = z
   .strictObject({
     stage_id: idSchema.optional(),
-    stage_no: z.coerce.number().int().min(1).max(5).optional(),
+    stage_no: z.coerce.number().int().min(1).max(MAX_STAGE_NO).optional(),
     name: z.string().trim().min(1).max(150).optional(),
     deadline: deadlineValue.nullable().optional(),
     is_active: z.boolean().optional(),
     late_penalty_percent: z.coerce.number().min(0).max(100).optional(),
+    required_documents: requiredDocumentsSchema.optional(),
   })
   .refine(
     (item) => item.stage_id || item.stage_no,
@@ -35,14 +50,26 @@ const periodDeadlineItemSchema = z
   )
 
 const bulkPeriodDeadlinesSchema = z.strictObject({
-  stages: z.array(periodDeadlineItemSchema).min(1).max(5),
+  stages: z.array(periodDeadlineItemSchema).min(1).max(MAX_STAGE_NO),
+  sync_stages: z.boolean().optional().default(false),
+})
+
+const createPeriodFormSchema = z.strictObject({
+  stage_no: z.coerce.number().int().min(1).max(MAX_STAGE_NO).optional(),
+  name: z.string().trim().min(1).max(150),
+  deadline: deadlineValue.nullable().optional().default(null),
+  is_active: z.boolean().optional().default(true),
+  late_penalty_percent: z.coerce.number().min(0).max(100).optional().default(5),
+  required_documents: requiredDocumentsSchema.optional(),
 })
 
 const singlePeriodDeadlineSchema = z
   .strictObject({
+    name: z.string().trim().min(1).max(150).optional(),
     deadline: deadlineValue.nullable().optional(),
     is_active: z.boolean().optional(),
     late_penalty_percent: z.coerce.number().min(0).max(100).optional(),
+    required_documents: requiredDocumentsSchema.optional(),
   })
   .refine(
     (data) => Object.keys(data).length > 0,
@@ -53,27 +80,97 @@ const stageColumns =
   'id, stage_no, name, default_deadline, is_active, late_penalty_percent'
 
 function normalizePeriodStageRow(row) {
+  const stageNo = Number(row.stage_no)
   return {
     stage_id: String(row.stage_id),
-    stage_no: row.stage_no,
+    stage_no: stageNo,
     name: row.name,
     deadline: row.deadline || null,
     is_active: Boolean(row.is_active),
     late_penalty_percent: Number(row.late_penalty_percent ?? 5),
+    required_documents: resolveRequiredDocuments(
+      stageNo,
+      row.required_documents,
+    ),
     is_customized: Boolean(row.is_customized),
   }
 }
 
+async function ensurePeriodFormsMaterialized(client, periodId) {
+  const existingCount = await client.query(
+    'SELECT COUNT(*) FROM period_form_deadlines WHERE period_id = $1',
+    [periodId],
+  )
+  if (Number(existingCount.rows[0].count) > 0) return
+
+  const defaults = await client.query(
+    `SELECT ${stageColumns} FROM form_stages WHERE stage_no <= 5 ORDER BY stage_no, id`,
+  )
+  for (const stage of defaults.rows) {
+    await client.query(
+      `INSERT INTO period_form_deadlines (
+        period_id, stage_id, name, deadline, is_active, late_penalty_percent, required_documents, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, NOW())
+      ON CONFLICT (period_id, stage_id) DO NOTHING`,
+      [
+        periodId,
+        stage.id,
+        stage.name,
+        stage.default_deadline,
+        stage.is_active,
+        Number(stage.late_penalty_percent ?? 5),
+        JSON.stringify(defaultRequiredDocuments(stage.stage_no)),
+      ],
+    )
+  }
+}
+
+async function ensureCanonicalStage(client, stageNo, fallbackName) {
+  const existing = await client.query(
+    `SELECT ${stageColumns} FROM form_stages WHERE stage_no = $1`,
+    [stageNo],
+  )
+  if (existing.rows[0]) return existing.rows[0]
+
+  const inserted = await client.query(
+    `INSERT INTO form_stages (stage_no, name, is_active, late_penalty_percent)
+    VALUES ($1, $2, FALSE, 5)
+    ON CONFLICT (stage_no) DO NOTHING
+    RETURNING ${stageColumns}`,
+    [stageNo, fallbackName || `Form ${stageNo}`],
+  )
+  if (inserted.rows[0]) return inserted.rows[0]
+
+  const reloaded = await client.query(
+    `SELECT ${stageColumns} FROM form_stages WHERE stage_no = $1`,
+    [stageNo],
+  )
+  return requireRow(reloaded)
+}
+
 async function loadPeriodFormDeadlines(db, periodId) {
   const { rows } = await db.query(
-    `SELECT fs.id AS stage_id, fs.stage_no, fs.name,
+    `SELECT fs.id AS stage_id, fs.stage_no,
+      COALESCE(pfd.name, fs.name) AS name,
       CASE WHEN pfd.id IS NOT NULL THEN pfd.deadline ELSE fs.default_deadline END AS deadline,
       COALESCE(pfd.is_active, fs.is_active) AS is_active,
       COALESCE(pfd.late_penalty_percent, fs.late_penalty_percent) AS late_penalty_percent,
+      pfd.required_documents,
       (pfd.id IS NOT NULL) AS is_customized
     FROM form_stages fs
     LEFT JOIN period_form_deadlines pfd
       ON pfd.period_id = $1 AND pfd.stage_id = fs.id
+    WHERE (
+      (EXISTS (
+        SELECT 1 FROM period_form_deadlines x WHERE x.period_id = $1
+      ) AND pfd.id IS NOT NULL)
+      OR (
+        NOT EXISTS (
+          SELECT 1 FROM period_form_deadlines x WHERE x.period_id = $1
+        )
+        AND fs.stage_no <= 5
+      )
+    )
     ORDER BY fs.stage_no, fs.id`,
     [periodId],
   )
@@ -83,6 +180,10 @@ async function loadPeriodFormDeadlines(db, periodId) {
 export function formStagesRouter(pool) {
   const router = Router()
 
+  router.get('/document-types', (request, response) => {
+    response.json({ data: CONFIGURABLE_DOCUMENT_TYPES })
+  })
+
   router.get('/form-stages', async (request, response) => {
     const { rows } = await pool.query(
       `SELECT ${stageColumns} FROM form_stages ORDER BY stage_no, id`,
@@ -91,6 +192,7 @@ export function formStagesRouter(pool) {
       data: rows.map((row) => ({
         ...row,
         late_penalty_percent: Number(row.late_penalty_percent ?? 5),
+        required_documents: defaultRequiredDocuments(row.stage_no),
       })),
     })
   })
@@ -145,7 +247,7 @@ export function formStagesRouter(pool) {
         `SELECT ${stageColumns} FROM form_stages ORDER BY stage_no, id`,
       ),
       pool.query(
-        `SELECT period_id, stage_id, deadline, is_active, late_penalty_percent
+        `SELECT period_id, stage_id, name, deadline, is_active, late_penalty_percent, required_documents
         FROM period_form_deadlines`,
       ),
     ])
@@ -154,22 +256,42 @@ export function formStagesRouter(pool) {
       const overrides = overridesRes.rows.filter(
         (row) => String(row.period_id) === String(period.id),
       )
-      const stages = stagesRes.rows.map((stage) => {
-        const override = overrides.find(
-          (row) => String(row.stage_id) === String(stage.id),
-        )
-        return normalizePeriodStageRow({
-          stage_id: stage.id,
-          stage_no: stage.stage_no,
-          name: stage.name,
-          deadline: override ? override.deadline : stage.default_deadline,
-          is_active: override ? override.is_active : stage.is_active,
-          late_penalty_percent: override
-            ? override.late_penalty_percent
-            : stage.late_penalty_percent,
-          is_customized: Boolean(override),
-        })
-      })
+      const stages =
+        overrides.length > 0
+          ? overrides
+              .map((override) => {
+                const base = stagesRes.rows.find(
+                  (stage) => String(stage.id) === String(override.stage_id),
+                )
+                if (!base) return null
+                return normalizePeriodStageRow({
+                  stage_id: base.id,
+                  stage_no: base.stage_no,
+                  name: override.name || base.name,
+                  deadline: override.deadline,
+                  is_active: override.is_active,
+                  late_penalty_percent: override.late_penalty_percent,
+                  required_documents: override.required_documents,
+                  is_customized: true,
+                })
+              })
+              .filter(Boolean)
+              .sort((a, b) => a.stage_no - b.stage_no)
+          : stagesRes.rows
+              .filter((stage) => stage.stage_no <= 5)
+              .map((stage) =>
+                normalizePeriodStageRow({
+                  stage_id: stage.id,
+                  stage_no: stage.stage_no,
+                  name: stage.name,
+                  deadline: stage.default_deadline,
+                  is_active: stage.is_active,
+                  late_penalty_percent: stage.late_penalty_percent,
+                  required_documents: defaultRequiredDocuments(stage.stage_no),
+                  is_customized: false,
+                }),
+              )
+
       return {
         ...period,
         id: String(period.id),
@@ -177,10 +299,13 @@ export function formStagesRouter(pool) {
       }
     })
 
-    response.json({ data: periods })
+    response.json({
+      data: periods,
+      document_types: CONFIGURABLE_DOCUMENT_TYPES,
+    })
   })
 
-  router.get('/periods/:periodId/form-deadlines', async (request, response) => {
+  const getPeriodForms = async (request, response) => {
     const periodId = parse(idSchema, request.params.periodId)
     const period = requireRow(
       await pool.query(
@@ -193,21 +318,104 @@ export function formStagesRouter(pool) {
       data: {
         period: { ...period, id: String(period.id) },
         stages,
+        document_types: CONFIGURABLE_DOCUMENT_TYPES,
       },
     })
+  }
+  router.get('/periods/:periodId/form-deadlines', getPeriodForms)
+  router.get('/periods/:periodId/forms', getPeriodForms)
+
+  router.post('/periods/:periodId/forms', async (request, response) => {
+    const periodId = parse(idSchema, request.params.periodId)
+    const input = parse(createPeriodFormSchema, request.body)
+
+    const created = await transaction(pool, async (client) => {
+      const period = requireRow(
+        await client.query(
+          'SELECT id, academic_year FROM periods WHERE id = $1 FOR UPDATE',
+          [periodId],
+        ),
+      )
+      await ensurePeriodFormsMaterialized(client, periodId)
+
+      const currentStages = await loadPeriodFormDeadlines(client, periodId)
+      const stageNo =
+        input.stage_no ??
+        (currentStages.length
+          ? Math.max(...currentStages.map((s) => s.stage_no)) + 1
+          : 1)
+      if (stageNo > MAX_STAGE_NO) {
+        throw new HttpError(
+          400,
+          'VALIDATION_ERROR',
+          `Maximum form number is ${MAX_STAGE_NO}.`,
+        )
+      }
+      if (currentStages.some((s) => s.stage_no === stageNo)) {
+        throw new HttpError(
+          409,
+          'FORM_ALREADY_EXISTS',
+          `Form ${stageNo} already exists in period ${period.academic_year}.`,
+        )
+      }
+
+      const stage = await ensureCanonicalStage(client, stageNo, input.name)
+      const requiredDocs = resolveRequiredDocuments(
+        stageNo,
+        input.required_documents ?? defaultRequiredDocuments(stageNo),
+      )
+
+      const { rows } = await client.query(
+        `INSERT INTO period_form_deadlines (
+          period_id, stage_id, name, deadline, is_active, late_penalty_percent, required_documents, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, NOW())
+        RETURNING stage_id, name, deadline, is_active, late_penalty_percent, required_documents`,
+        [
+          periodId,
+          stage.id,
+          input.name,
+          input.deadline,
+          input.is_active,
+          input.late_penalty_percent,
+          JSON.stringify(requiredDocs),
+        ],
+      )
+
+      const after = normalizePeriodStageRow({
+        ...rows[0],
+        stage_no: stage.stage_no,
+        is_customized: true,
+      })
+      await audit(
+        client,
+        request.user.id,
+        'period_forms.created',
+        `periods/${periodId}`,
+        {
+          academic_year: period.academic_year,
+          stage_no: stage.stage_no,
+          after,
+        },
+      )
+      return after
+    })
+
+    response.status(201).json({ data: created })
   })
 
-  router.put('/periods/:periodId/form-deadlines', async (request, response) => {
+  const putPeriodForms = async (request, response) => {
     const periodId = parse(idSchema, request.params.periodId)
     const input = parse(bulkPeriodDeadlinesSchema, request.body)
 
     const updated = await transaction(pool, async (client) => {
       const period = requireRow(
         await client.query(
-          'SELECT id, academic_year FROM periods WHERE id = $1 FOR SHARE',
+          'SELECT id, academic_year FROM periods WHERE id = $1 FOR UPDATE',
           [periodId],
         ),
       )
+      await ensurePeriodFormsMaterialized(client, periodId)
+
       const baseStages = (
         await client.query(
           `SELECT ${stageColumns} FROM form_stages ORDER BY stage_no, id`,
@@ -215,30 +423,37 @@ export function formStagesRouter(pool) {
       ).rows
       const existingRows = (
         await client.query(
-          `SELECT stage_id, deadline, is_active, late_penalty_percent
+          `SELECT stage_id, name, deadline, is_active, late_penalty_percent, required_documents
           FROM period_form_deadlines WHERE period_id = $1 FOR UPDATE`,
           [periodId],
         )
       ).rows
 
+      const keptStageIds = new Set()
+
       for (const item of input.stages) {
-        const base = baseStages.find((stage) =>
+        let base = baseStages.find((stage) =>
           item.stage_id
             ? String(stage.id) === String(item.stage_id)
             : Number(stage.stage_no) === Number(item.stage_no),
         )
+        if (!base && item.stage_no) {
+          base = await ensureCanonicalStage(
+            client,
+            item.stage_no,
+            item.name || `Form ${item.stage_no}`,
+          )
+          baseStages.push(base)
+        }
         const stage = requireRow({ rows: base ? [base] : [] })
         const existing = existingRows.find(
           (row) => String(row.stage_id) === String(stage.id),
         )
 
-        if (item.name !== undefined && item.name !== stage.name) {
-          await client.query(
-            'UPDATE form_stages SET name = $1 WHERE id = $2',
-            [item.name, stage.id],
-          )
-        }
-
+        const nextName =
+          item.name !== undefined
+            ? item.name
+            : existing?.name || stage.name
         const nextDeadline =
           item.deadline !== undefined
             ? item.deadline
@@ -259,18 +474,62 @@ export function formStagesRouter(pool) {
                   ? existing.late_penalty_percent
                   : (stage.late_penalty_percent ?? 5),
               )
+        const nextRequiredDocs =
+          item.required_documents !== undefined
+            ? resolveRequiredDocuments(stage.stage_no, item.required_documents)
+            : resolveRequiredDocuments(
+                stage.stage_no,
+                existing?.required_documents,
+              )
 
         await client.query(
           `INSERT INTO period_form_deadlines (
-            period_id, stage_id, deadline, is_active, late_penalty_percent, updated_at
-          ) VALUES ($1, $2, $3, $4, $5, NOW())
+            period_id, stage_id, name, deadline, is_active, late_penalty_percent, required_documents, updated_at
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, NOW())
           ON CONFLICT (period_id, stage_id) DO UPDATE SET
+            name = EXCLUDED.name,
             deadline = EXCLUDED.deadline,
             is_active = EXCLUDED.is_active,
             late_penalty_percent = EXCLUDED.late_penalty_percent,
+            required_documents = EXCLUDED.required_documents,
             updated_at = NOW()`,
-          [periodId, stage.id, nextDeadline, nextActive, nextPenalty],
+          [
+            periodId,
+            stage.id,
+            nextName,
+            nextDeadline,
+            nextActive,
+            nextPenalty,
+            JSON.stringify(nextRequiredDocs),
+          ],
         )
+        keptStageIds.add(String(stage.id))
+      }
+
+      if (input.sync_stages) {
+        const toRemove = existingRows.filter(
+          (row) => !keptStageIds.has(String(row.stage_id)),
+        )
+        for (const removed of toRemove) {
+          const used = await client.query(
+            `SELECT 1 FROM stage_submissions ss
+            JOIN projects p ON p.id = ss.project_id
+            WHERE p.period_id = $1 AND ss.stage_id = $2
+            LIMIT 1`,
+            [periodId, removed.stage_id],
+          )
+          if (used.rowCount) {
+            throw new HttpError(
+              409,
+              'STAGE_IN_USE',
+              'Cannot remove a form that already has submissions in this period. Deactivate it instead.',
+            )
+          }
+          await client.query(
+            'DELETE FROM period_form_deadlines WHERE period_id = $1 AND stage_id = $2',
+            [periodId, removed.stage_id],
+          )
+        }
       }
 
       const afterStages = await loadPeriodFormDeadlines(client, periodId)
@@ -287,90 +546,188 @@ export function formStagesRouter(pool) {
       return {
         period: { ...period, id: String(period.id) },
         stages: afterStages,
+        document_types: CONFIGURABLE_DOCUMENT_TYPES,
       }
     })
 
     response.json({ data: updated })
-  })
+  }
+  router.put('/periods/:periodId/form-deadlines', putPeriodForms)
+  router.put('/periods/:periodId/forms', putPeriodForms)
 
-  router.patch(
-    '/periods/:periodId/form-deadlines/:stageId',
+  const patchPeriodForm = async (request, response) => {
+    const periodId = parse(idSchema, request.params.periodId)
+    const stageId = parse(idSchema, request.params.stageId)
+    const input = parse(singlePeriodDeadlineSchema, request.body)
+
+    const updated = await transaction(pool, async (client) => {
+      requireRow(
+        await client.query('SELECT id FROM periods WHERE id = $1 FOR UPDATE', [
+          periodId,
+        ]),
+      )
+      await ensurePeriodFormsMaterialized(client, periodId)
+      const stage = requireRow(
+        await client.query(
+          `SELECT ${stageColumns} FROM form_stages WHERE id = $1`,
+          [stageId],
+        ),
+      )
+      const existingRes = await client.query(
+        `SELECT name, deadline, is_active, late_penalty_percent, required_documents
+        FROM period_form_deadlines
+        WHERE period_id = $1 AND stage_id = $2 FOR UPDATE`,
+        [periodId, stageId],
+      )
+      const existing = existingRes.rows[0]
+
+      const nextName =
+        input.name !== undefined
+          ? input.name
+          : existing?.name || stage.name
+      const nextDeadline =
+        input.deadline !== undefined
+          ? input.deadline
+          : existing
+            ? existing.deadline
+            : stage.default_deadline
+      const nextActive =
+        input.is_active !== undefined
+          ? input.is_active
+          : existing
+            ? existing.is_active
+            : stage.is_active
+      const nextPenalty =
+        input.late_penalty_percent !== undefined
+          ? input.late_penalty_percent
+          : Number(
+              existing
+                ? existing.late_penalty_percent
+                : (stage.late_penalty_percent ?? 5),
+            )
+      const nextRequiredDocs =
+        input.required_documents !== undefined
+          ? resolveRequiredDocuments(stage.stage_no, input.required_documents)
+          : resolveRequiredDocuments(
+              stage.stage_no,
+              existing?.required_documents,
+            )
+
+      const { rows } = await client.query(
+        `INSERT INTO period_form_deadlines (
+          period_id, stage_id, name, deadline, is_active, late_penalty_percent, required_documents, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, NOW())
+        ON CONFLICT (period_id, stage_id) DO UPDATE SET
+          name = EXCLUDED.name,
+          deadline = EXCLUDED.deadline,
+          is_active = EXCLUDED.is_active,
+          late_penalty_percent = EXCLUDED.late_penalty_percent,
+          required_documents = EXCLUDED.required_documents,
+          updated_at = NOW()
+        RETURNING stage_id, name, deadline, is_active, late_penalty_percent, required_documents`,
+        [
+          periodId,
+          stageId,
+          nextName,
+          nextDeadline,
+          nextActive,
+          nextPenalty,
+          JSON.stringify(nextRequiredDocs),
+        ],
+      )
+
+      const after = normalizePeriodStageRow({
+        ...rows[0],
+        stage_no: stage.stage_no,
+        is_customized: true,
+      })
+      await audit(
+        client,
+        request.user.id,
+        'period_form_deadlines.updated',
+        `periods/${periodId}`,
+        { stage_no: stage.stage_no, after },
+      )
+      return after
+    })
+
+    response.json({ data: updated })
+  }
+  router.patch('/periods/:periodId/form-deadlines/:stageId', patchPeriodForm)
+  router.patch('/periods/:periodId/forms/:stageId', patchPeriodForm)
+
+  router.delete(
+    '/periods/:periodId/forms/:stageId',
     async (request, response) => {
       const periodId = parse(idSchema, request.params.periodId)
       const stageId = parse(idSchema, request.params.stageId)
-      const input = parse(singlePeriodDeadlineSchema, request.body)
 
-      const updated = await transaction(pool, async (client) => {
-        requireRow(
-          await client.query('SELECT id FROM periods WHERE id = $1 FOR SHARE', [
-            periodId,
-          ]),
-        )
-        const stage = requireRow(
+      await transaction(pool, async (client) => {
+        const period = requireRow(
           await client.query(
-            `SELECT ${stageColumns} FROM form_stages WHERE id = $1`,
-            [stageId],
+            'SELECT id, academic_year FROM periods WHERE id = $1 FOR UPDATE',
+            [periodId],
           ),
         )
-        const existingRes = await client.query(
-          `SELECT deadline, is_active, late_penalty_percent
-          FROM period_form_deadlines
-          WHERE period_id = $1 AND stage_id = $2 FOR UPDATE`,
+        await ensurePeriodFormsMaterialized(client, periodId)
+
+        const allPeriodRows = (
+          await client.query(
+            `SELECT pfd.stage_id, fs.stage_no, COALESCE(pfd.name, fs.name) AS name
+            FROM period_form_deadlines pfd
+            JOIN form_stages fs ON fs.id = pfd.stage_id
+            WHERE pfd.period_id = $1 FOR UPDATE OF pfd`,
+            [periodId],
+          )
+        ).rows
+        const target = allPeriodRows.find(
+          (row) => String(row.stage_id) === String(stageId),
+        )
+        if (!target) {
+          throw new HttpError(404, 'NOT_FOUND', 'The form was not found in this period.')
+        }
+        if (allPeriodRows.length <= 1) {
+          throw new HttpError(
+            409,
+            'LAST_STAGE_REQUIRED',
+            'A period must keep at least one form.',
+          )
+        }
+
+        const used = await client.query(
+          `SELECT 1 FROM stage_submissions ss
+          JOIN projects p ON p.id = ss.project_id
+          WHERE p.period_id = $1 AND ss.stage_id = $2
+          LIMIT 1`,
           [periodId, stageId],
         )
-        const existing = existingRes.rows[0]
+        if (used.rowCount) {
+          throw new HttpError(
+            409,
+            'STAGE_IN_USE',
+            'Cannot remove a form that already has submissions in this period. Deactivate it instead.',
+          )
+        }
 
-        const nextDeadline =
-          input.deadline !== undefined
-            ? input.deadline
-            : existing
-              ? existing.deadline
-              : stage.default_deadline
-        const nextActive =
-          input.is_active !== undefined
-            ? input.is_active
-            : existing
-              ? existing.is_active
-              : stage.is_active
-        const nextPenalty =
-          input.late_penalty_percent !== undefined
-            ? input.late_penalty_percent
-            : Number(
-                existing
-                  ? existing.late_penalty_percent
-                  : (stage.late_penalty_percent ?? 5),
-              )
-
-        const { rows } = await client.query(
-          `INSERT INTO period_form_deadlines (
-            period_id, stage_id, deadline, is_active, late_penalty_percent, updated_at
-          ) VALUES ($1, $2, $3, $4, $5, NOW())
-          ON CONFLICT (period_id, stage_id) DO UPDATE SET
-            deadline = EXCLUDED.deadline,
-            is_active = EXCLUDED.is_active,
-            late_penalty_percent = EXCLUDED.late_penalty_percent,
-            updated_at = NOW()
-          RETURNING stage_id, deadline, is_active, late_penalty_percent`,
-          [periodId, stageId, nextDeadline, nextActive, nextPenalty],
+        await client.query(
+          'DELETE FROM period_form_deadlines WHERE period_id = $1 AND stage_id = $2',
+          [periodId, stageId],
         )
-
-        const after = normalizePeriodStageRow({
-          ...rows[0],
-          stage_no: stage.stage_no,
-          name: stage.name,
-          is_customized: true,
-        })
         await audit(
           client,
           request.user.id,
-          'period_form_deadlines.updated',
+          'period_forms.deleted',
           `periods/${periodId}`,
-          { stage_no: stage.stage_no, after },
+          {
+            academic_year: period.academic_year,
+            stage_id: String(stageId),
+            stage_no: target.stage_no,
+            name: target.name,
+          },
         )
-        return after
       })
 
-      response.json({ data: updated })
+      response.status(204).end()
     },
   )
 

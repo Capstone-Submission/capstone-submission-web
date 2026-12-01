@@ -1,3 +1,5 @@
+export const GENERAL_FORM_DOCUMENT_TYPE = 'form_pdf'
+
 export const FINAL_DOCUMENT_TYPES = [
   'individual_report',
   'group_report',
@@ -11,34 +13,147 @@ export const FINAL_DOCUMENT_TYPES = [
   'user_guide_manual',
 ]
 
-export function documentChecklist(stageNo, documents, members) {
+export const CONFIGURABLE_DOCUMENT_TYPES = Object.freeze([
+  {
+    key: GENERAL_FORM_DOCUMENT_TYPE,
+    label: 'Dokumen PDF Form (Umum)',
+    scope: 'general',
+  },
+  {
+    key: 'group_report',
+    label: 'Group Report',
+    scope: 'group',
+  },
+  {
+    key: 'individual_report',
+    label: 'Individual Report (per anggota)',
+    scope: 'per_member',
+  },
+  {
+    key: 'defense_clearance',
+    label: 'Defense Clearance',
+    scope: 'group',
+  },
+  {
+    key: 'turnitin_result',
+    label: 'Turnitin Result',
+    scope: 'group',
+  },
+  {
+    key: 'validated_consultation_sheet',
+    label: 'Validated Consultation Sheet (PUIS)',
+    scope: 'group',
+  },
+  {
+    key: 'chatgpt_zero_result',
+    label: 'ChatGPT Zero Result',
+    scope: 'group',
+  },
+  {
+    key: 'ppt_defense',
+    label: 'PPT Defense',
+    scope: 'group',
+  },
+  {
+    key: 'poster',
+    label: 'Poster',
+    scope: 'group',
+  },
+  {
+    key: 'installation_guide',
+    label: 'Installation Guide',
+    scope: 'group',
+  },
+  {
+    key: 'user_guide_manual',
+    label: 'User Guide Manual',
+    scope: 'group',
+  },
+])
+
+export const ALLOWED_REQUIRED_DOCUMENT_TYPES = Object.freeze([
+  GENERAL_FORM_DOCUMENT_TYPE,
+  ...FINAL_DOCUMENT_TYPES,
+])
+
+export function isGenericFormDocType(docType) {
+  return docType === GENERAL_FORM_DOCUMENT_TYPE || /^form_\d+$/.test(docType)
+}
+
+export function defaultRequiredDocuments(stageNo) {
+  if (Number(stageNo) === 5) return [...FINAL_DOCUMENT_TYPES]
+  if (Number(stageNo) === 6) return ['group_report', 'individual_report']
+  return [GENERAL_FORM_DOCUMENT_TYPE]
+}
+
+export function resolveRequiredDocuments(stageNo, configured = null) {
+  if (configured == null) {
+    return defaultRequiredDocuments(stageNo)
+  }
+  if (!Array.isArray(configured)) {
+    return defaultRequiredDocuments(stageNo)
+  }
+  const seen = new Set()
+  const result = []
+  for (const raw of configured) {
+    const normalized = isGenericFormDocType(raw)
+      ? GENERAL_FORM_DOCUMENT_TYPE
+      : String(raw)
+    if (!seen.has(normalized)) {
+      seen.add(normalized)
+      result.push(normalized)
+    }
+  }
+  return result
+}
+
+export function documentChecklist(
+  stageNo,
+  documents,
+  members,
+  configuredRequired = null,
+) {
   const active = documents.filter((doc) => doc.status === 'active')
-  const required =
-    stageNo === 5
-      ? FINAL_DOCUMENT_TYPES.flatMap((type) =>
-          type === 'individual_report'
-            ? members.map((member) => ({
-                doc_type: type,
-                member_id: String(member.member_id),
-                member_name: member.name,
-              }))
-            : [{ doc_type: type, member_id: null }],
-        )
-      : [{ doc_type: `form_${stageNo}`, member_id: null }]
-  const items = required.map((item) => ({
+  const requiredTypes = resolveRequiredDocuments(stageNo, configuredRequired)
+  const typedSet = new Set(
+    requiredTypes.filter((type) => !isGenericFormDocType(type)),
+  )
+
+  const required = requiredTypes.flatMap((type) => {
+    if (isGenericFormDocType(type)) {
+      return [{ doc_type: `form_${stageNo}`, member_id: null, isGeneric: true }]
+    }
+    if (type === 'individual_report') {
+      return members.map((member) => ({
+        doc_type: type,
+        member_id: String(member.member_id),
+        member_name: member.name,
+        isGeneric: false,
+      }))
+    }
+    return [{ doc_type: type, member_id: null, isGeneric: false }]
+  })
+
+  const items = required.map(({ isGeneric, ...item }) => ({
     ...item,
-    complete: active.some(
-      (doc) =>
-        doc.scan_status !== 'infected' &&
-        (stageNo < 5 ||
-          (doc.doc_type === item.doc_type &&
-            (item.member_id === null ||
-              String(doc.member_id) === item.member_id))),
-    ),
+    complete: active.some((doc) => {
+      if (doc.scan_status === 'infected') return false
+      if (isGeneric) return !typedSet.has(doc.doc_type)
+      return (
+        doc.doc_type === item.doc_type &&
+        (item.member_id === null || String(doc.member_id) === item.member_id)
+      )
+    }),
   }))
+
+  const complete =
+    requiredTypes.length === 0
+      ? true
+      : items.length > 0 && items.every((item) => item.complete)
+
   return {
     items,
-    complete: items.length > 0 && items.every((item) => item.complete),
+    complete,
     completed_count: items.filter((item) => item.complete).length,
     required_count: items.length,
   }

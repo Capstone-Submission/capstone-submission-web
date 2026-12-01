@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs'
 import { createPool, transaction } from '../src/db.js'
 import { configFromEnv } from '../src/config.js'
 import { passwordSchema, parse } from '../src/validation.js'
+import { defaultRequiredDocuments } from '../src/document-checklist.js'
 
 const projectSamples = [
   {
@@ -218,13 +219,21 @@ export async function seed(pool, password = 'CapstoneDemo123!') {
     for (const [periodIndex, periodId] of periods.entries()) {
       const offsets = periodOffsets[periodIndex] || periodOffsets[0]
       for (const [stageIndex, stageId] of stages.entries()) {
+        const stageDef = stageDefaults[stageIndex]
         const deadline = new Date(Date.now() + offsets[stageIndex] * 86400000)
+        const requiredDocs = defaultRequiredDocuments(stageDef.no)
         await client.query(
           `INSERT INTO period_form_deadlines (
-            period_id, stage_id, deadline, is_active, late_penalty_percent
-          ) VALUES ($1, $2, $3, TRUE, 5)
+            period_id, stage_id, name, deadline, is_active, late_penalty_percent, required_documents
+          ) VALUES ($1, $2, $3, $4, TRUE, 5, $5::jsonb)
           ON CONFLICT (period_id, stage_id) DO NOTHING`,
-          [periodId, stageId, deadline],
+          [
+            periodId,
+            stageId,
+            stageDef.name,
+            deadline,
+            JSON.stringify(requiredDocs),
+          ],
         )
       }
     }

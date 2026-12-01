@@ -58,3 +58,65 @@ test('Forms 1 to 4 accept a current PDF attachment and ignore archived files', (
     false,
   )
 })
+
+test('Form 6 configured for Group Report and Individual Report requires group report and every member report', () => {
+  const configured = ['group_report', 'individual_report']
+  const onlyGroup = documentChecklist(
+    6,
+    [document('group_report')],
+    members,
+    configured,
+  )
+  assert.equal(onlyGroup.required_count, 3)
+  assert.equal(onlyGroup.completed_count, 1)
+  assert.equal(onlyGroup.complete, false)
+
+  const partial = documentChecklist(
+    6,
+    [document('group_report'), document('individual_report', '1')],
+    members,
+    configured,
+  )
+  assert.equal(partial.completed_count, 2)
+  assert.equal(partial.complete, false)
+
+  const complete = documentChecklist(
+    6,
+    [
+      document('group_report'),
+      document('individual_report', '1'),
+      document('individual_report', '2'),
+    ],
+    members,
+    configured,
+  )
+  assert.equal(complete.completed_count, 3)
+  assert.equal(complete.complete, true)
+
+  const withInfected = documentChecklist(
+    6,
+    [
+      document('group_report'),
+      document('individual_report', '1'),
+      document('individual_report', '2', 'active', 'infected'),
+    ],
+    members,
+    configured,
+  )
+  assert.equal(withInfected.complete, false)
+})
+
+test('custom required_documents per form overrides defaults including empty checklists', () => {
+  const subset = documentChecklist(
+    5,
+    [document('poster'), document('ppt_defense')],
+    members,
+    ['poster', 'ppt_defense'],
+  )
+  assert.equal(subset.required_count, 2)
+  assert.equal(subset.complete, true)
+
+  const empty = documentChecklist(4, [], members, [])
+  assert.equal(empty.required_count, 0)
+  assert.equal(empty.complete, true)
+})

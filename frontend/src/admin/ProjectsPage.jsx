@@ -323,9 +323,9 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
   const [notice, setNotice] = useState('')
 
   const data = detail.payload?.data
-  const activeStage = data?.stages?.find(
-    (item) => item.stage_no === selectedStageNo,
-  )
+  const activeStage =
+    data?.stages?.find((item) => item.stage_no === selectedStageNo) ||
+    data?.stages?.[0]
   const criteria = data?.peer_review?.questionnaire?.criteria || []
   const ratingCriteria = criteria.filter((c) => (c.type || 'rating') !== 'essay')
   const essayCriteria = criteria.filter((c) => c.type === 'essay')
@@ -453,7 +453,30 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
               </div>
 
               <div className="admin-subsection">
-                <strong>Dokumen ({activeStage.documents.length})</strong>
+                <strong>
+                  Dokumen ({activeStage.documents.length})
+                  {activeStage.checklist && (
+                    <span className="admin-cell-secondary">
+                      {' '}
+                      • Checklist wajib: {activeStage.checklist.completed_count}/
+                      {activeStage.checklist.required_count} lengkap
+                    </span>
+                  )}
+                </strong>
+                {activeStage.checklist?.items?.length > 0 && (
+                  <div className="admin-stage-chips">
+                    {activeStage.checklist.items.map((item) => (
+                      <span
+                        key={`${item.doc_type}:${item.member_id || 'group'}`}
+                        className={`admin-status-label ${item.complete ? 'is-success' : ''}`}
+                      >
+                        {item.doc_type}
+                        {item.member_name ? ` (${item.member_name})` : ''}:{' '}
+                        {item.complete ? 'Lengkap' : 'Belum'}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 {activeStage.documents.length === 0 ? (
                   <p className="admin-help">Belum ada dokumen aktif.</p>
                 ) : (

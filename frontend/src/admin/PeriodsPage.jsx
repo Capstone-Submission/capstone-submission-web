@@ -10,6 +10,43 @@ import {
 } from './components.jsx'
 import { formatWibDate, isoToWibInput, wibInputToIso } from './wib.js'
 
+const DEFAULT_DOCUMENT_TYPES = [
+  { key: 'form_pdf', label: 'Dokumen PDF Form (Umum)', scope: 'general' },
+  { key: 'group_report', label: 'Group Report', scope: 'group' },
+  {
+    key: 'individual_report',
+    label: 'Individual Report (per anggota)',
+    scope: 'per_member',
+  },
+  { key: 'defense_clearance', label: 'Defense Clearance', scope: 'group' },
+  { key: 'turnitin_result', label: 'Turnitin Result', scope: 'group' },
+  {
+    key: 'validated_consultation_sheet',
+    label: 'Validated Consultation Sheet (PUIS)',
+    scope: 'group',
+  },
+  { key: 'chatgpt_zero_result', label: 'ChatGPT Zero Result', scope: 'group' },
+  { key: 'ppt_defense', label: 'PPT Defense', scope: 'group' },
+  { key: 'poster', label: 'Poster', scope: 'group' },
+  { key: 'installation_guide', label: 'Installation Guide', scope: 'group' },
+  { key: 'user_guide_manual', label: 'User Guide Manual', scope: 'group' },
+]
+
+const FINAL_DOCUMENT_KEYS = DEFAULT_DOCUMENT_TYPES.filter(
+  (item) => item.key !== 'form_pdf',
+).map((item) => item.key)
+
+function summarizeRequiredDocs(requiredDocs, docTypes) {
+  const list = Array.isArray(requiredDocs) ? requiredDocs : []
+  if (list.length === 0) return 'Tanpa dokumen wajib'
+  if (list.length === 1 && list[0] === 'form_pdf') return 'PDF Form'
+  const labelMap = Object.fromEntries(docTypes.map((d) => [d.key, d.label]))
+  if (list.length <= 2) {
+    return list.map((key) => labelMap[key] || key).join(', ')
+  }
+  return `${list.length} dokumen wajib`
+}
+
 function PeriodEditorModal({ record, onClose, onSaved }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -37,14 +74,14 @@ function PeriodEditorModal({ record, onClose, onSaved }) {
 
   return (
     <Modal
-      title={record.id ? 'Ubah periode akademik' : 'Tambah periode akademik'}
+      title={record.id ? 'Ubah tahun ajaran' : 'Tambah tahun ajaran'}
       busy={busy}
       onClose={onClose}
     >
       <form className="admin-form" onSubmit={submit}>
         <Notice error={error} />
         <div>
-          <label htmlFor="period-year">Tahun akademik</label>
+          <label htmlFor="period-year">Tahun ajaran</label>
           <input
             id="period-year"
             name="academic_year"
@@ -81,9 +118,7 @@ function DeletePeriodModal({ record, onClose, onSaved }) {
   return (
     <Modal title="Hapus periode" busy={busy} onClose={onClose}>
       <form className="admin-form" onSubmit={submit}>
-        <p>
-          {record.academic_year}
-        </p>
+        <p>{record.academic_year}</p>
         <p className="admin-help">
           Periode dapat dihapus jika belum digunakan oleh proyek mana pun.
         </p>
@@ -94,21 +129,35 @@ function DeletePeriodModal({ record, onClose, onSaved }) {
   )
 }
 
-function PeriodDeadlinesModal({ period, allPeriods, onClose, onSaved }) {
+function toEditableStageRow(stage) {
+  return {
+    stage_id: stage.stage_id || null,
+    stage_no: Number(stage.stage_no),
+    name: stage.name || `Form ${stage.stage_no}`,
+    deadlineInput: isoToWibInput(stage.deadline),
+    penaltyInput: String(stage.late_penalty_percent ?? 5),
+    isActive: Boolean(stage.is_active),
+    requiredDocuments: Array.isArray(stage.required_documents)
+      ? [...stage.required_documents]
+      : Number(stage.stage_no) === 5
+        ? [...FINAL_DOCUMENT_KEYS]
+        : Number(stage.stage_no) === 6
+          ? ['group_report', 'individual_report']
+          : ['form_pdf'],
+  }
+}
+
+function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
   const [rows, setRows] = useState(() =>
-    (period.stages || []).map((stage) => ({
-      stage_id: stage.stage_id,
-      stage_no: stage.stage_no,
-      name: stage.name,
-      deadlineInput: isoToWibInput(stage.deadline),
-      penaltyInput: String(stage.late_penalty_percent ?? 5),
-      isActive: Boolean(stage.is_active),
-    })),
+    (period.stages || []).map(toEditableStageRow),
   )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
 
   const otherPeriods = allPeriods.filter((item) => item.id !== period.id)
+  const nextStageNo = rows.length
+    ? Math.max(...rows.map((r) => r.stage_no)) + 1
+    : 1
 
   function updateRow(index, field, value) {
     setRows((previous) =>
@@ -118,31 +167,62 @@ function PeriodDeadlinesModal({ period, allPeriods, onClose, onSaved }) {
     )
   }
 
-  function copyFromPeriod(sourcePeriodId) {
-    if (!sourcePeriodId) return
-    const source = allPeriods.find((item) => item.id === sourcePeriodId)
-    if (!source) return
+  function toggleRequiredDoc(index, docKey) {
     setRows((previous) =>
-      previous.map((row) => {
-        const match = (source.stages || []).find(
-          (item) => Number(item.stage_no) === Number(row.stage_no),
-        )
-        if (!match) return row
-        return {
-          ...row,
-          deadlineInput: isoToWibInput(match.deadline),
-          penaltyInput: String(match.late_penalty_percent ?? 5),
-          isActive: Boolean(match.is_active),
-        }
+      previous.map((row, idx) => {
+        if (idx !== index) return row
+        const exists = row.requiredDocuments.includes(docKey)
+        const nextDocs = exists
+          ? row.requiredDocuments.filter((key) => key !== docKey)
+          : [...row.requiredDocuments, docKey]
+        return { ...row, requiredDocuments: nextDocs }
       }),
     )
   }
 
+  function setDocPreset(index, preset) {
+    updateRow(index, 'requiredDocuments', [...preset])
+  }
+
+  function addForm() {
+    if (nextStageNo > 20) return
+    const isForm6 = nextStageNo === 6
+    setRows((previous) => [
+      ...previous,
+      {
+        stage_id: null,
+        stage_no: nextStageNo,
+        name: isForm6 ? 'Form 6 — Final Reports' : `Form ${nextStageNo}`,
+        deadlineInput: '',
+        penaltyInput: '5',
+        isActive: true,
+        requiredDocuments: isForm6
+          ? ['group_report', 'individual_report']
+          : ['form_pdf'],
+      },
+    ])
+  }
+
+  function removeForm(index) {
+    setRows((previous) => previous.filter((_, idx) => idx !== index))
+  }
+
+  function copyFromPeriod(sourcePeriodId) {
+    if (!sourcePeriodId) return
+    const source = allPeriods.find((item) => item.id === sourcePeriodId)
+    if (!source?.stages?.length) return
+    setRows(source.stages.map(toEditableStageRow))
+  }
+
   async function submit(event) {
     event.preventDefault()
+    if (!rows.length) {
+      setError(new Error('Minimal harus ada 1 Form pada periode ini.'))
+      return
+    }
     for (const row of rows) {
       if (!row.name.trim()) {
-        setError(new Error(`Nama Form ${row.stage_no} wajib diisi.`))
+        setError(new Error(`Judul Form ${row.stage_no} wajib diisi.`))
         return
       }
       const penalty = Number(row.penaltyInput)
@@ -160,17 +240,22 @@ function PeriodDeadlinesModal({ period, allPeriods, onClose, onSaved }) {
       await adminRequest(`/admin/periods/${period.id}/form-deadlines`, {
         method: 'PUT',
         body: {
+          sync_stages: true,
           stages: rows.map((row) => ({
-            stage_id: row.stage_id,
+            ...(row.stage_id ? { stage_id: row.stage_id } : {}),
+            stage_no: row.stage_no,
             name: row.name.trim(),
-            deadline: row.deadlineInput ? wibInputToIso(row.deadlineInput) : null,
+            deadline: row.deadlineInput
+              ? wibInputToIso(row.deadlineInput)
+              : null,
             is_active: row.isActive,
             late_penalty_percent: Number(row.penaltyInput),
+            required_documents: row.requiredDocuments,
           })),
         },
       })
       onSaved(
-        `Deadline form untuk tahun ajaran ${period.academic_year} disimpan.`,
+        `Konfigurasi Form untuk tahun ajaran ${period.academic_year} berhasil disimpan.`,
       )
     } catch (failure) {
       setError(failure)
@@ -181,56 +266,84 @@ function PeriodDeadlinesModal({ period, allPeriods, onClose, onSaved }) {
 
   return (
     <Modal
-      title={`Deadline Form — ${period.academic_year}`}
+      title={`Kelola Form — ${period.academic_year}`}
       busy={busy}
       onClose={onClose}
     >
       <form className="admin-form" onSubmit={submit}>
         <Notice error={error} />
         <p className="admin-help">
-          Atur batas waktu pengumpulan (WIB / UTC+7), persentase penalti, dan
-          status aktif masing-masing form khusus untuk periode ini.
+          Atur daftar Form, judul, dokumen wajib, deadline (WIB / UTC+7),
+          penalti, dan status aktif khusus untuk tahun ajaran{' '}
+          <strong>{period.academic_year}</strong>. Perubahan di sini tidak
+          memengaruhi tahun ajaran lain.
         </p>
 
-        {otherPeriods.length > 0 && (
-          <div>
-            <label htmlFor="copy-period-source">Salin jadwal dari periode lain</label>
-            <select
-              id="copy-period-source"
-              defaultValue=""
-              onChange={(event) => {
-                copyFromPeriod(event.target.value)
-                event.target.value = ''
-              }}
-            >
-              <option value="">Pilih periode sumber (opsional)...</option>
-              {otherPeriods.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.academic_year}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+        <div className="admin-label-row">
+          {otherPeriods.length > 0 ? (
+            <div style={{ flex: 1 }}>
+              <label htmlFor="copy-period-source">
+                Salin konfigurasi dari tahun ajaran lain
+              </label>
+              <select
+                id="copy-period-source"
+                defaultValue=""
+                onChange={(event) => {
+                  copyFromPeriod(event.target.value)
+                  event.target.value = ''
+                }}
+              >
+                <option value="">Pilih periode sumber (opsional)...</option>
+                {otherPeriods.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.academic_year} ({(item.stages || []).length} Form)
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <span />
+          )}
+          <button
+            type="button"
+            className="admin-primary"
+            disabled={nextStageNo > 20}
+            onClick={addForm}
+          >
+            + Tambah Form {nextStageNo}
+          </button>
+        </div>
 
         <div className="admin-criteria-list">
           {rows.map((row, index) => (
-            <div key={row.stage_id} className="admin-criterion-card">
+            <div key={row.stage_no} className="admin-criterion-card">
               <div className="admin-label-row">
                 <strong>Form {row.stage_no}</strong>
-                {row.deadlineInput && (
-                  <button
-                    type="button"
-                    className="admin-link-button"
-                    onClick={() => updateRow(index, 'deadlineInput', '')}
-                  >
-                    Kosongkan deadline
-                  </button>
-                )}
+                <div className="admin-row-actions">
+                  {row.deadlineInput && (
+                    <button
+                      type="button"
+                      className="admin-link-button"
+                      onClick={() => updateRow(index, 'deadlineInput', '')}
+                    >
+                      Kosongkan deadline
+                    </button>
+                  )}
+                  {rows.length > 1 && (
+                    <button
+                      type="button"
+                      className="admin-danger"
+                      onClick={() => removeForm(index)}
+                    >
+                      Hapus Form {row.stage_no}
+                    </button>
+                  )}
+                </div>
               </div>
+
               <div className="admin-form-grid">
                 <div>
-                  <label htmlFor={`pf-name-${row.stage_no}`}>Nama form</label>
+                  <label htmlFor={`pf-name-${row.stage_no}`}>Judul form</label>
                   <input
                     id={`pf-name-${row.stage_no}`}
                     type="text"
@@ -263,6 +376,7 @@ function PeriodDeadlinesModal({ period, allPeriods, onClose, onSaved }) {
                   </div>
                 </div>
               </div>
+
               <div>
                 <label htmlFor={`pf-deadline-${row.stage_no}`}>
                   Deadline (WIB)
@@ -276,6 +390,68 @@ function PeriodDeadlinesModal({ period, allPeriods, onClose, onSaved }) {
                   }
                 />
               </div>
+
+              <fieldset className="admin-format-fieldset">
+                <div className="admin-label-row">
+                  <legend>
+                    Dokumen wajib ({row.requiredDocuments.length} dipilih)
+                  </legend>
+                  <div className="admin-doc-presets">
+                    <button
+                      type="button"
+                      className="admin-link-button"
+                      onClick={() => setDocPreset(index, ['form_pdf'])}
+                    >
+                      PDF Umum
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-link-button"
+                      onClick={() =>
+                        setDocPreset(index, [
+                          'group_report',
+                          'individual_report',
+                        ])
+                      }
+                    >
+                      Group + Individual Report
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-link-button"
+                      onClick={() => setDocPreset(index, FINAL_DOCUMENT_KEYS)}
+                    >
+                      10 Dokumen Akhir
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-link-button"
+                      onClick={() => setDocPreset(index, [])}
+                    >
+                      Kosongkan
+                    </button>
+                  </div>
+                </div>
+                <div className="admin-doc-checkbox-grid">
+                  {docTypes.map((docType) => (
+                    <label key={docType.key} className="admin-checkbox">
+                      <input
+                        type="checkbox"
+                        checked={row.requiredDocuments.includes(docType.key)}
+                        onChange={() => toggleRequiredDoc(index, docType.key)}
+                      />
+                      <span>{docType.label}</span>
+                    </label>
+                  ))}
+                </div>
+                {row.requiredDocuments.includes('individual_report') && (
+                  <p className="admin-help">
+                    Individual Report wajib diunggah terpisah oleh masing-masing
+                    anggota tim.
+                  </p>
+                )}
+              </fieldset>
+
               <label className="admin-checkbox">
                 <input
                   type="checkbox"
@@ -290,7 +466,11 @@ function PeriodDeadlinesModal({ period, allPeriods, onClose, onSaved }) {
           ))}
         </div>
 
-        <FormActions busy={busy} onCancel={onClose} label="Simpan deadline" />
+        <FormActions
+          busy={busy}
+          onCancel={onClose}
+          label="Simpan konfigurasi Form"
+        />
       </form>
     </Modal>
   )
@@ -300,13 +480,15 @@ export default function PeriodsPage() {
   const result = useApiResource('/admin/period-form-deadlines')
   const [editor, setEditor] = useState(null)
   const [removing, setRemoving] = useState(null)
-  const [editingDeadlines, setEditingDeadlines] = useState(null)
+  const [editingForms, setEditingForms] = useState(null)
   const [message, setMessage] = useState('')
+
+  const docTypes = result.payload?.document_types || DEFAULT_DOCUMENT_TYPES
 
   function saved(text) {
     setEditor(null)
     setRemoving(null)
-    setEditingDeadlines(null)
+    setEditingForms(null)
     setMessage(text)
     result.reload()
   }
@@ -315,10 +497,11 @@ export default function PeriodsPage() {
     <section aria-labelledby="periods-title">
       <div className="admin-section-heading">
         <div>
-          <h2 id="periods-title">Tahun Ajaran &amp; Deadline Form</h2>
+          <h2 id="periods-title">Tahun Ajaran &amp; Pengelolaan Form</h2>
           <p>
-            Kelola tahun ajaran dan konfigurasi deadline Form 1–5 untuk
-            masing-masing tahun ajaran.
+            Kelola periode tahun ajaran, tambah Form (termasuk Form 6), ubah
+            judul Form, dokumen wajib, dan deadline masing-masing periode secara
+            terpisah.
           </p>
         </div>
         <button
@@ -341,14 +524,14 @@ export default function PeriodsPage() {
           className="admin-table-wrap"
           tabIndex={0}
           role="region"
-          aria-label="Daftar periode akademik dan deadline form"
+          aria-label="Daftar tahun ajaran dan konfigurasi form"
         >
           <table className="admin-table">
             <thead>
               <tr>
                 <th>ID</th>
-                <th>Periode</th>
-                <th>Deadline Form 1–5 (WIB)</th>
+                <th>Tahun Ajaran</th>
+                <th>Konfigurasi Form &amp; Deadline (WIB)</th>
                 <th>Aksi</th>
               </tr>
             </thead>
@@ -359,6 +542,9 @@ export default function PeriodsPage() {
                   <td className="admin-id">{period.id}</td>
                   <td>
                     <strong>{period.academic_year}</strong>
+                    <span className="admin-cell-secondary">
+                      {(period.stages || []).length} Form
+                    </span>
                   </td>
                   <td>
                     <div className="admin-stage-chips">
@@ -366,12 +552,17 @@ export default function PeriodsPage() {
                         <span
                           key={stage.stage_no}
                           className={`admin-status-label ${stage.is_active ? 'is-active' : ''}`}
-                          title={`${stage.name} • Penalti ${stage.late_penalty_percent}%`}
+                          title={`${stage.name} • Dokumen: ${summarizeRequiredDocs(stage.required_documents, docTypes)} • Penalti ${stage.late_penalty_percent}%`}
                         >
-                          F{stage.stage_no}:{' '}
+                          F{stage.stage_no} ({stage.name}):{' '}
                           {stage.deadline
                             ? formatWibDate(stage.deadline)
-                            : 'Belum diatur'}
+                            : 'Belum diatur'}{' '}
+                          •{' '}
+                          {summarizeRequiredDocs(
+                            stage.required_documents,
+                            docTypes,
+                          )}
                           {!stage.is_active ? ' (Nonaktif)' : ''}
                         </span>
                       ))}
@@ -384,10 +575,10 @@ export default function PeriodsPage() {
                         className="admin-primary"
                         onClick={() => {
                           setMessage('')
-                          setEditingDeadlines(period)
+                          setEditingForms(period)
                         }}
                       >
-                        Deadline Form
+                        Kelola Form
                       </button>
                       <button
                         type="button"
@@ -432,11 +623,12 @@ export default function PeriodsPage() {
         />
       )}
 
-      {editingDeadlines && result.payload && (
-        <PeriodDeadlinesModal
-          period={editingDeadlines}
+      {editingForms && result.payload && (
+        <PeriodFormsModal
+          period={editingForms}
           allPeriods={result.payload.data}
-          onClose={() => setEditingDeadlines(null)}
+          docTypes={docTypes}
+          onClose={() => setEditingForms(null)}
           onSaved={saved}
         />
       )}

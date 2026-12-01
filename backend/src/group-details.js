@@ -150,7 +150,12 @@ export async function loadProjectWorkflowDetail(
       reviewed_at: submission?.reviewed_at || null,
       approved_at: submission?.approved_at || null,
       documents: allDocs.filter((doc) => doc.status === 'active'),
-      checklist: documentChecklist(state.stage_no, allDocs, project.members),
+      checklist: documentChecklist(
+        state.stage_no,
+        allDocs,
+        project.members,
+        state.required_documents,
+      ),
       archived_documents: allDocs.filter((doc) => doc.status !== 'active'),
       extensions: extensionsResult.rows.filter(
         (ext) => String(ext.stage_id) === String(state.stage_id),
@@ -255,7 +260,7 @@ export async function listProjectGroups(
       'SELECT id, stage_no, name, default_deadline, is_active, late_penalty_percent FROM form_stages ORDER BY stage_no',
     ),
     db.query(
-      `SELECT period_id, stage_id, deadline, is_active, late_penalty_percent
+      `SELECT period_id, stage_id, name, deadline, is_active, late_penalty_percent, required_documents
       FROM period_form_deadlines WHERE period_id = ANY($1::bigint[])`,
       [periodIds],
     ),
@@ -275,18 +280,26 @@ export async function listProjectGroups(
     const periodDeadlines = periodDeadlinesRes.rows.filter(
       (row) => String(row.period_id) === String(project.period.id),
     )
-    const periodStages = stagesRes.rows.map((stage) => {
-      const override = periodDeadlines.find(
-        (row) => String(row.stage_id) === String(stage.id),
-      )
-      if (!override) return stage
-      return {
-        ...stage,
-        default_deadline: override.deadline,
-        is_active: override.is_active,
-        late_penalty_percent: override.late_penalty_percent,
-      }
-    })
+    const periodStages =
+      periodDeadlines.length > 0
+        ? periodDeadlines
+            .map((override) => {
+              const base = stagesRes.rows.find(
+                (stage) => String(stage.id) === String(override.stage_id),
+              )
+              if (!base) return null
+              return {
+                ...base,
+                name: override.name || base.name,
+                default_deadline: override.deadline,
+                is_active: override.is_active,
+                late_penalty_percent: override.late_penalty_percent,
+                required_documents: override.required_documents,
+              }
+            })
+            .filter(Boolean)
+            .sort((a, b) => a.stage_no - b.stage_no)
+        : stagesRes.rows.filter((stage) => stage.stage_no <= 5)
     const stages = computeStageStates({
       stages: periodStages,
       submissions: subsRes.rows.filter(

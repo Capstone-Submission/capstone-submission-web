@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { transaction, audit } from './db.js'
 import { idSchema, parse, requireRow } from './validation.js'
+import { defaultRequiredDocuments } from './document-checklist.js'
 
 const resources = {
   categories: {
@@ -64,15 +65,27 @@ export function masterDataRouter(pool) {
         )
         const created = result.rows[0]
         if (table === 'periods') {
-          await client.query(
-            `INSERT INTO period_form_deadlines (
-              period_id, stage_id, deadline, is_active, late_penalty_percent
-            )
-            SELECT $1, id, NULL, TRUE, late_penalty_percent
+          const defaultStages = await client.query(
+            `SELECT id, stage_no, name, late_penalty_percent
             FROM form_stages
-            ON CONFLICT (period_id, stage_id) DO NOTHING`,
-            [created.id],
+            WHERE stage_no <= 5
+            ORDER BY stage_no, id`,
           )
+          for (const stage of defaultStages.rows) {
+            await client.query(
+              `INSERT INTO period_form_deadlines (
+                period_id, stage_id, name, deadline, is_active, late_penalty_percent, required_documents
+              ) VALUES ($1, $2, $3, NULL, TRUE, $4, $5::jsonb)
+              ON CONFLICT (period_id, stage_id) DO NOTHING`,
+              [
+                created.id,
+                stage.id,
+                stage.name,
+                Number(stage.late_penalty_percent ?? 5),
+                JSON.stringify(defaultRequiredDocuments(stage.stage_no)),
+              ],
+            )
+          }
         }
         await audit(
           client,
