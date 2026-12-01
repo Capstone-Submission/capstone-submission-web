@@ -10,6 +10,9 @@ Halaman dan cara mencoba tersedia di [panduan frontend](../frontend/README.md). 
 | ----------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `GET /student/project`                                | Metadata kelompok dan `my_membership`                                             |
 | `GET /student/project/stages`                         | Lima form, dokumen aktif/arsip, komentar, riwayat, checklist, dan `upload_limits` |
+| `GET /student/stages/:stageNo/template`               | Unduh template DOCX untuk Form 1 sampai 5                                        |
+| `GET /student/peer-review?stage_no=:stageNo`          | Kuesioner aktif, peer review untuk Form tersebut, dan progres kelompok             |
+| `POST /student/peer-review`                           | Isi atau perbarui penilaian; body wajib menyertakan `stage_no`                     |
 | `PUT /student/stages/:stageNo`                        | Draft: `data.summary`, nama tim/ringkasan proyek, tautan video                    |
 | `POST /student/stages/:stageNo/documents`             | Multipart `file`, `doc_type`, opsional `replace_document_id`                      |
 | `POST /student/stages/:stageNo/submit`                | Pengumpulan oleh ketua; dokumen wajib diperiksa di server                         |
@@ -21,6 +24,10 @@ Halaman dan cara mencoba tersedia di [panduan frontend](../frontend/README.md). 
 | `POST /advisor/stages/:submissionId/comments`         | Komentar form                                                                     |
 
 Form 1 sampai 4 memerlukan setidaknya satu PDF aktif. Form 5 memerlukan sepuluh jenis dokumen sesuai BRD, dengan Individual Report untuk setiap anggota. Kekurangan menghasilkan `409 DOCUMENTS_INCOMPLETE` beserta daftar dokumen yang kurang. File berstatus arsip atau terdeteksi infected tidak memenuhi checklist.
+
+Mahasiswa dapat mengunduh template DOCX yang sesuai dari halaman setiap Form, melengkapinya secara offline, lalu mengunggah hasil PDF. Template Form 1–5 berisi panduan proposal, system analysis, design, implementation, dan conclusion.
+
+Setelah setiap form dikirim, setiap mahasiswa mengisi peer review untuk masing-masing anggota kelompok lainnya. Jika memilih No pada pertanyaan Yes/No, mahasiswa wajib memberikan alasan minimal 100 karakter. Peer review tiap form disimpan terpisah; semua anggota harus menyelesaikan review form sebelumnya agar form aktif berikutnya dapat dibuka. Persetujuan Advisor tetap diwajibkan. Pengiriman atau pengubahan draft form yang masih terkunci menghasilkan `409 PEER_REVIEW_INCOMPLETE`. Mengisi review sebelum form dikirim menghasilkan `409 FORM_NOT_SUBMITTED`. Kuesioner awal berisi tiga pertanyaan Yes/No yang dikelola Admin di menu Peer Review.
 
 `max_pdfs_per_form` berlaku pada Form 1 sampai 4. Form 5 memakai satu file aktif per jenis, atau per anggota untuk Individual Report. Penggantian harus memakai jenis yang sama dan laporan individu hanya dapat diganti oleh pemiliknya. File duplikat tanpa penggantian menghasilkan `409 DOCUMENT_ALREADY_EXISTS`. Batas ukuran Admin, batas keras 100 MB per upload, dan kuota total proyek tetap berlaku. Jika penggantian gagal, file lama tetap aktif dan file baru dibersihkan.
 
@@ -50,12 +57,12 @@ Daftar akun, password awal, proyek, dan contoh request tersedia di [DUMMY_DATA.m
 
 - Dua program studi, Informatika dan Sistem Informasi.
 - Empat kategori, AI, Cyber Security, IoT, dan Health Care.
-- Tiga periode akademik dan lima tahap formulir.
-- Satu Super Admin, dua staff, dan sepuluh mahasiswa.
+- Dua tahun ajaran dan lima tahap formulir.
+- Satu Super Admin, dua staff, dan sebelas mahasiswa, termasuk akun khusus uji peer review.
 - Delapan proyek berawalan `[DEMO]`, terdiri atas enam proyek terbit, satu draft, dan satu dalam review.
 - Proyek kualitas udara memiliki anggota dari dua program studi untuk mencoba filter anggota.
 
-Akun `DUMMY-ADMIN` memiliki role `super_admin`. Staff memakai ID `DUMMY-STAFF-1` dan `DUMMY-STAFF-2`, mahasiswa memakai `DUMMY-STUDENT-1` sampai `DUMMY-STUDENT-10`. Password awal adalah `CapstoneDemo123!`, atau nilai `DUMMY_PASSWORD` saat akun pertama kali dibuat. Password disimpan sebagai bcrypt hash. Thumbnail merujuk ke aset frontend yang sudah ada. Tautan video tetap kosong sampai URL video tersedia.
+Akun `DUMMY-ADMIN` memiliki role `super_admin`. Staff memakai ID `DUMMY-STAFF-1` dan `DUMMY-STAFF-2`, mahasiswa memakai `DUMMY-STUDENT-1` sampai `DUMMY-STUDENT-11`. Password awal adalah `CapstoneDemo123!`, atau nilai `DUMMY_PASSWORD` saat akun pertama kali dibuat. Password disimpan sebagai bcrypt hash. Thumbnail merujuk ke aset frontend yang sudah ada. Tautan video tetap kosong sampai URL video tersedia.
 
 ## Autentikasi Admin
 
@@ -128,8 +135,8 @@ Respons proyek berisi `id`, `title`, `overview`, `team_name`, `thumbnail_url`, `
 | GET, PATCH, PUT, DELETE | `/api/admin/categories/:id`           | DELETE menonaktifkan kategori dan mempertahankan relasi proyek                       |
 | GET, POST               | `/api/admin/study-programs`           | POST menerima `name`                                                                 |
 | GET, PATCH, PUT, DELETE | `/api/admin/study-programs/:id`       | Penghapusan yang masih direferensikan menghasilkan 409                               |
-| GET, POST               | `/api/admin/periods`                  | POST menerima `academic_year`, `semester`                                            |
-| GET, PATCH, PUT, DELETE | `/api/admin/periods/:id`              | `academic_year` seperti `2026/2027`, semester 1 atau 2                               |
+| GET, POST               | `/api/admin/periods`                  | POST menerima `academic_year` seperti `2026/2027`                                   |
+| GET, PATCH, PUT, DELETE | `/api/admin/periods/:id`              | Periode berdasarkan satu tahun ajaran                                               |
 | GET, PATCH              | `/api/admin/settings`                 | Batas total proyek dan tipe/batas setiap dokumen                                     |
 | GET                     | `/api/admin/audit-logs`               | `page`, `limit`, `user_id`, `action` opsional                                        |
 

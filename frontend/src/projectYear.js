@@ -5,10 +5,8 @@ export function getReleaseYear(source) {
   const period = source.period || source
   if (typeof period.release_year === 'number') return period.release_year
   if (typeof period.academic_year === 'string') {
-    const startYear = Number.parseInt(period.academic_year.slice(0, 4), 10)
-    if (!Number.isNaN(startYear)) {
-      return startYear + (period.semester === 2 ? 1 : 0)
-    }
+    const endYear = Number.parseInt(period.academic_year.slice(5), 10)
+    if (!Number.isNaN(endYear)) return endYear
   }
   return null
 }

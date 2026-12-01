@@ -4,7 +4,8 @@ import useApiResource from '../useApiResource.js'
 import { FormActions, Modal, Notice, ResourceState } from './components.jsx'
 
 function toEditorCriterion(c) {
-  const type = c.type === 'essay' ? 'essay' : 'rating'
+  const type =
+    c.type === 'essay' ? 'essay' : c.type === 'yes_no' ? 'yes_no' : 'rating'
   return {
     key: c.key || '',
     label: c.label || '',
@@ -13,6 +14,8 @@ function toEditorCriterion(c) {
     min_score: c.min_score ?? 1,
     max_score: c.max_score ?? 5,
     max_length: c.max_length ?? 1000,
+    yes_label: c.yes_label || 'Yes',
+    no_label: c.no_label || 'No',
   }
 }
 
@@ -26,12 +29,34 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
       ? item.criteria.map(toEditorCriterion)
       : [
           toEditorCriterion({
-            key: 'contribution',
-            label: 'Kontribusi teknis & penyelesaian tugas',
-            type: 'rating',
-            min_score: 1,
-            max_score: 5,
+            key: 'communication',
+            label:
+              'Do all of your capstone project members communicate actively and effectively in various capstone project professional contexts?',
+            type: 'yes_no',
             required: true,
+            yes_label: 'Yes',
+            no_label:
+              'No, the following student did not communicate actively and effectively in various professional contexts.',
+          }),
+          toEditorCriterion({
+            key: 'professional_responsibility',
+            label:
+              'Do all of your capstone project members fulfil their duties in realizing the capstone project professionally, and responsibly, following legal and ethical principles?',
+            type: 'yes_no',
+            required: true,
+            yes_label: 'Yes',
+            no_label:
+              'No, the following student did not fulfil their duties in realizing the capstone project professionally, and responsibly, following legal and ethical principles.',
+          }),
+          toEditorCriterion({
+            key: 'role_effectiveness',
+            label:
+              'Do the capstone leader and/or capstone project members conduct capstone project activities effectively and efficiently according to their role?',
+            type: 'yes_no',
+            required: true,
+            yes_label: 'Yes',
+            no_label:
+              'No, the following student did not fulfil their duties in conducting capstone project activities effectively and efficiently according to their role.',
           }),
         ],
   )
@@ -50,13 +75,15 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
     setCriteria((previous) => [
       ...previous,
       toEditorCriterion({
-        key: `${type === 'essay' ? 'essay' : 'criterion'}_${previous.length + 1}`,
+        key: `${type === 'essay' ? 'essay' : type === 'yes_no' ? 'yes_no' : 'criterion'}_${previous.length + 1}`,
         label: '',
         type,
         required: type !== 'essay',
         min_score: 1,
         max_score: 5,
         max_length: 1000,
+        yes_label: 'Yes',
+        no_label: 'No',
       }),
     ])
   }
@@ -88,6 +115,16 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
           max_length: Number(row.max_length || 1000),
         }
       }
+      if (row.type === 'yes_no') {
+        return {
+          key,
+          label,
+          type: 'yes_no',
+          required: Boolean(row.required),
+          yes_label: row.yes_label.trim(),
+          no_label: row.no_label.trim(),
+        }
+      }
       return {
         key,
         label,
@@ -109,6 +146,10 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
       }
       if (q.type === 'essay' && (Number.isNaN(q.max_length) || q.max_length < 10 || q.max_length > 5000)) {
         setError(new Error(`Batas karakter "${q.label}" harus antara 10 dan 5000.`))
+        return
+      }
+      if (q.type === 'yes_no' && (!q.yes_label || !q.no_label)) {
+        setError(new Error(`Pilihan Yes/No pada "${q.label}" wajib diisi.`))
         return
       }
     }
@@ -178,6 +219,9 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
               <button type="button" onClick={() => addCriterion('essay')}>
                 + Pertanyaan essay
               </button>
+              <button type="button" onClick={() => addCriterion('yes_no')}>
+                + Pertanyaan Yes/No
+              </button>
             </div>
           </div>
 
@@ -195,6 +239,7 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
                   >
                     <option value="rating">Skala penilaian (Rating)</option>
                     <option value="essay">Pertanyaan Essay (Teks)</option>
+                    <option value="yes_no">Pertanyaan Yes/No</option>
                   </select>
                 </div>
                 <div>
@@ -224,7 +269,36 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
                 />
               </div>
 
-              {row.type === 'essay' ? (
+              {row.type === 'yes_no' ? (
+                <div className="admin-form-grid">
+                  <div>
+                    <label htmlFor={`c-yes-${index}`}>Label Yes</label>
+                    <input
+                      id={`c-yes-${index}`}
+                      type="text"
+                      maxLength={300}
+                      required
+                      value={row.yes_label}
+                      onChange={(event) =>
+                        updateCriterion(index, 'yes_label', event.target.value)
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={`c-no-${index}`}>Label No</label>
+                    <input
+                      id={`c-no-${index}`}
+                      type="text"
+                      maxLength={500}
+                      required
+                      value={row.no_label}
+                      onChange={(event) =>
+                        updateCriterion(index, 'no_label', event.target.value)
+                      }
+                    />
+                  </div>
+                </div>
+              ) : row.type === 'essay' ? (
                 <div>
                   <label htmlFor={`c-maxlen-${index}`}>Maksimal karakter</label>
                   <input
@@ -370,7 +444,8 @@ export default function PeerReviewsPage() {
               {result.payload.data.map((item) => {
                 const list = item.criteria || []
                 const essayCount = list.filter((c) => c.type === 'essay').length
-                const ratingCount = list.length - essayCount
+                const yesNoCount = list.filter((c) => c.type === 'yes_no').length
+                const ratingCount = list.length - essayCount - yesNoCount
                 return (
                   <tr key={item.id}>
                     <td>
@@ -384,7 +459,7 @@ export default function PeerReviewsPage() {
                     <td>
                       {list.length} pertanyaan
                       <span className="admin-cell-secondary">
-                        {ratingCount} skala • {essayCount} essay
+                        {ratingCount} skala • {yesNoCount} Yes/No • {essayCount} essay
                       </span>
                     </td>
                     <td>

@@ -7,6 +7,7 @@ import {
   nextStatus,
   normalizeStatus,
 } from '../src/stage-engine.js'
+import { loadPeerReviewGateStates } from '../src/peer-review.js'
 import { capabilitiesFor } from '../src/permissions.js'
 
 const stages = (overrides = {}) =>
@@ -25,6 +26,7 @@ const states = (args) =>
 test('legacy project-level statuses map to stage statuses', () => {
   assert.equal(normalizeStatus('published'), 'approved')
   assert.equal(normalizeStatus('resubmitted'), 'submitted')
+  assert.equal(normalizeStatus('under_review'), 'submitted')
   assert.equal(normalizeStatus(null), 'not_started')
 })
 
@@ -33,7 +35,7 @@ test('status transitions follow the form workflow', () => {
   assert.equal(nextStatus('draft', 'save_draft'), 'draft')
   assert.equal(nextStatus('submitted', 'save_draft'), 'submitted')
   assert.equal(nextStatus('submitted', 'approve'), 'approved')
-  assert.equal(nextStatus('under_review', 'request_revision'), 'revision_needed')
+  assert.equal(nextStatus('submitted', 'request_revision'), 'revision_needed')
   assert.equal(nextStatus('revision_needed', 'submit'), 'submitted')
   assert.equal(nextStatus('draft', 'approve'), null)
   assert.equal(nextStatus('approved', 'save_draft'), null)
@@ -92,6 +94,98 @@ test('forms unlock one after another', () => {
     result.map((form) => form.locked),
     [false, false, true, true, true],
   )
+})
+
+test('every group member must finish peer review before the next active form unlocks', () => {
+  const submissions = [{ stage_id: 1, status: 'approved' }]
+  const incomplete = states({
+    submissions,
+    peerReviews: {
+      1: {
+        required: true,
+        complete: false,
+        completed_reviewers: 1,
+        total_reviewers: 2,
+      },
+    },
+  })
+  assert.equal(incomplete[1].locked, true)
+  assert.equal(incomplete[1].locked_reason, 'PEER_REVIEW_INCOMPLETE')
+
+  const complete = states({
+    submissions,
+    peerReviews: {
+      1: {
+        required: true,
+        complete: true,
+        completed_reviewers: 2,
+        total_reviewers: 2,
+      },
+    },
+  })
+  assert.equal(complete[1].locked, false)
+  assert.equal(complete[2].locked, true)
+})
+
+test('each form uses its own peer-review gate for the following form', () => {
+  const result = states({
+    submissions: [
+      { stage_id: 1, status: 'approved' },
+      { stage_id: 2, status: 'approved' },
+    ],
+    peerReviews: {
+      1: { required: true, complete: true },
+      2: { required: true, complete: false },
+    },
+  })
+  assert.equal(result[1].locked, false)
+  assert.equal(result[2].locked, true)
+  assert.equal(result[2].locked_reason, 'PEER_REVIEW_INCOMPLETE')
+  assert.equal(result[0].peer_review_after.complete, true)
+  assert.equal(result[1].peer_review_after.complete, false)
+})
+
+test('a missing active questionnaire does not bypass the peer-review gate', async () => {
+  const db = {
+    async query(sql) {
+      if (
+        sql.includes('FROM peer_review_questionnaires') &&
+        sql.includes('is_active = TRUE')
+      ) {
+        return { rows: [], rowCount: 0 }
+      }
+      if (sql === 'SELECT user_id FROM project_members WHERE project_id = $1') {
+        return { rows: [{ user_id: '1' }, { user_id: '2' }], rowCount: 2 }
+      }
+      throw new Error(`Unexpected query: ${sql}`)
+    },
+  }
+  const states = await loadPeerReviewGateStates(db, '10')
+  assert.deepEqual(states.stages[1], {
+    stage_no: 1,
+    required: true,
+    complete: false,
+    completed_reviewers: 0,
+    total_reviewers: 2,
+  })
+})
+
+test('peer review does not relock forms that were already submitted or approved', () => {
+  const result = states({
+    submissions: stages().map((stage) => ({
+      stage_id: stage.id,
+      status: 'approved',
+    })),
+    peerReviews: {
+      1: {
+        required: true,
+        complete: false,
+        completed_reviewers: 0,
+        total_reviewers: 2,
+      },
+    },
+  })
+  assert.equal(result.some((form) => form.locked), false)
 })
 
 test('a submitted but not yet approved form keeps the next form locked', () => {

@@ -10,8 +10,6 @@ import {
 } from './components.jsx'
 import { formatWibDate, isoToWibInput, wibInputToIso } from './wib.js'
 
-const semesterLabel = (semester) => (Number(semester) === 1 ? 'Ganjil' : 'Genap')
-
 function PeriodEditorModal({ record, onClose, onSaved }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -21,7 +19,6 @@ function PeriodEditorModal({ record, onClose, onSaved }) {
     const form = new FormData(event.currentTarget)
     const body = {
       academic_year: String(form.get('academic_year') || '').trim(),
-      semester: Number(form.get('semester')),
     }
     setBusy(true)
     setError(null)
@@ -57,17 +54,6 @@ function PeriodEditorModal({ record, onClose, onSaved }) {
             required
           />
         </div>
-        <div>
-          <label htmlFor="period-semester">Semester</label>
-          <select
-            id="period-semester"
-            name="semester"
-            defaultValue={record.semester || 1}
-          >
-            <option value="1">Ganjil</option>
-            <option value="2">Genap</option>
-          </select>
-        </div>
         <FormActions busy={busy} onCancel={onClose} />
       </form>
     </Modal>
@@ -96,7 +82,7 @@ function DeletePeriodModal({ record, onClose, onSaved }) {
     <Modal title="Hapus periode" busy={busy} onClose={onClose}>
       <form className="admin-form" onSubmit={submit}>
         <p>
-          {record.academic_year} semester {semesterLabel(record.semester)}
+          {record.academic_year}
         </p>
         <p className="admin-help">
           Periode dapat dihapus jika belum digunakan oleh proyek mana pun.
@@ -184,7 +170,7 @@ function PeriodDeadlinesModal({ period, allPeriods, onClose, onSaved }) {
         },
       })
       onSaved(
-        `Deadline form untuk periode ${period.academic_year} ${semesterLabel(period.semester)} disimpan.`,
+        `Deadline form untuk tahun ajaran ${period.academic_year} disimpan.`,
       )
     } catch (failure) {
       setError(failure)
@@ -195,7 +181,7 @@ function PeriodDeadlinesModal({ period, allPeriods, onClose, onSaved }) {
 
   return (
     <Modal
-      title={`Deadline Form — ${period.academic_year} (${semesterLabel(period.semester)})`}
+      title={`Deadline Form — ${period.academic_year}`}
       busy={busy}
       onClose={onClose}
     >
@@ -220,7 +206,7 @@ function PeriodDeadlinesModal({ period, allPeriods, onClose, onSaved }) {
               <option value="">Pilih periode sumber (opsional)...</option>
               {otherPeriods.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.academic_year} — {semesterLabel(item.semester)}
+                  {item.academic_year}
                 </option>
               ))}
             </select>
@@ -329,10 +315,10 @@ export default function PeriodsPage() {
     <section aria-labelledby="periods-title">
       <div className="admin-section-heading">
         <div>
-          <h2 id="periods-title">Periode &amp; Deadline Form</h2>
+          <h2 id="periods-title">Tahun Ajaran &amp; Deadline Form</h2>
           <p>
-            Kelola periode akademik dan konfigurasi deadline Form 1–5 untuk
-            masing-masing periode.
+            Kelola tahun ajaran dan konfigurasi deadline Form 1–5 untuk
+            masing-masing tahun ajaran.
           </p>
         </div>
         <button
@@ -373,9 +359,6 @@ export default function PeriodsPage() {
                   <td className="admin-id">{period.id}</td>
                   <td>
                     <strong>{period.academic_year}</strong>
-                    <span className="admin-cell-secondary">
-                      Semester {semesterLabel(period.semester)}
-                    </span>
                   </td>
                   <td>
                     <div className="admin-stage-chips">

@@ -14,11 +14,13 @@ const criterionBaseSchema = z
       .regex(/^[a-z0-9_]+$/),
     label: z.string().trim().min(1).max(200),
     description: z.string().trim().max(500).optional(),
-    type: z.enum(['rating', 'essay']).optional().default('rating'),
+    type: z.enum(['rating', 'essay', 'yes_no']).optional().default('rating'),
     required: z.boolean().optional().default(true),
     min_score: z.number().int().min(0).max(10).optional(),
     max_score: z.number().int().min(1).max(10).optional(),
     max_length: z.number().int().min(10).max(5000).optional(),
+    yes_label: z.string().trim().min(1).max(300).optional(),
+    no_label: z.string().trim().min(1).max(500).optional(),
   })
   .superRefine((c, ctx) => {
     if (c.type === 'rating') {
@@ -41,6 +43,17 @@ const criterionBaseSchema = z
         type: 'essay',
         required: c.required ?? true,
         max_length: c.max_length ?? 2000,
+      }
+    }
+    if (c.type === 'yes_no') {
+      return {
+        key: c.key,
+        label: c.label,
+        ...(c.description ? { description: c.description } : {}),
+        type: 'yes_no',
+        required: c.required ?? true,
+        yes_label: c.yes_label ?? 'Yes',
+        no_label: c.no_label ?? 'No',
       }
     }
     return {
@@ -90,6 +103,7 @@ const updateQuestionnaireSchema = z
 
 const submitPeerReviewSchema = z.strictObject({
   questionnaire_id: idSchema.optional(),
+  stage_no: z.coerce.number().int().min(1).max(5),
   reviewed_user_id: idSchema,
   scores: z.record(z.string().min(1), z.number().int()).optional().default({}),
   answers: z.record(z.string().min(1), z.string()).optional().default({}),
@@ -118,8 +132,82 @@ export async function getActiveQuestionnaire(db) {
   }
 }
 
-export async function loadStudentPeerReviewState(db, { projectId, studentId }) {
+export async function loadPeerReviewGateStates(db, projectId, activeQuestionnaire) {
+  const questionnaire =
+    activeQuestionnaire === undefined
+      ? await getActiveQuestionnaire(db)
+      : activeQuestionnaire
+  const membersRes = await db.query(
+    'SELECT user_id FROM project_members WHERE project_id = $1',
+    [projectId],
+  )
+  const memberIds = membersRes.rows.map((row) => String(row.user_id))
+  const responsesByStage = new Map()
+
+  if (questionnaire) {
+    const responsesRes = await db.query(
+      `SELECT stage_no, reviewer_id, reviewed_user_id
+      FROM peer_review_responses
+      WHERE questionnaire_id = $1 AND project_id = $2 AND updated_at >= $3`,
+      [questionnaire.id, projectId, questionnaire.updated_at],
+    )
+    for (const response of responsesRes.rows) {
+      const stageNo = Number(response.stage_no)
+      if (!responsesByStage.has(stageNo)) {
+        responsesByStage.set(stageNo, new Map())
+      }
+      const responsesByReviewer = responsesByStage.get(stageNo)
+      const reviewerId = String(response.reviewer_id)
+      if (!responsesByReviewer.has(reviewerId)) {
+        responsesByReviewer.set(reviewerId, new Set())
+      }
+      responsesByReviewer.get(reviewerId).add(String(response.reviewed_user_id))
+    }
+  }
+
+  const stages = Object.fromEntries(
+    Array.from({ length: 5 }, (_, index) => {
+      const stageNo = index + 1
+      const responsesByReviewer = responsesByStage.get(stageNo) || new Map()
+      const completedReviewers = memberIds.filter((reviewerId) => {
+        const reviewedIds = responsesByReviewer.get(reviewerId) || new Set()
+        return memberIds.every(
+          (memberId) => memberId === reviewerId || reviewedIds.has(memberId),
+        )
+      }).length
+      const required = memberIds.length > 1
+      return [
+        stageNo,
+        {
+          stage_no: stageNo,
+          required,
+          complete:
+            !required ||
+            (Boolean(questionnaire) &&
+              completedReviewers === memberIds.length),
+          completed_reviewers: completedReviewers,
+          total_reviewers: memberIds.length,
+        },
+      ]
+    }),
+  )
+
+  return {
+    questionnaire,
+    stages,
+  }
+}
+
+export async function loadStudentPeerReviewState(
+  db,
+  { projectId, studentId, stageNo },
+) {
   const questionnaire = await getActiveQuestionnaire(db)
+  const peerReviewStates = await loadPeerReviewGateStates(
+    db,
+    projectId,
+    questionnaire,
+  )
   const membersRes = await db.query(
     `SELECT u.id, u.student_staff_id, u.name, pm.is_leader
     FROM project_members pm
@@ -128,31 +216,82 @@ export async function loadStudentPeerReviewState(db, { projectId, studentId }) {
     ORDER BY pm.is_leader DESC, u.name`,
     [projectId, studentId],
   )
+  const stageRes = await db.query(
+    `SELECT ss.status, ss.submitted_at
+    FROM form_stages fs
+    LEFT JOIN stage_submissions ss
+      ON ss.stage_id = fs.id AND ss.project_id = $1
+    WHERE fs.stage_no = $2`,
+    [projectId, stageNo],
+  )
+  const submission = stageRes.rows[0]
 
   if (!questionnaire) {
+    const requiredReviews = membersRes.rows.length
+    const gateState = peerReviewStates.stages[stageNo]
     return {
       questionnaire: null,
       teammates: membersRes.rows,
       my_responses: [],
+      stage: {
+        stage_no: stageNo,
+        status: submission?.status || 'not_started',
+        submitted_at: submission?.submitted_at || null,
+        available: Boolean(submission?.submitted_at),
+      },
+      completion: {
+        ...gateState,
+        my_complete: requiredReviews === 0,
+        group_complete: gateState.complete,
+        completed_reviews: 0,
+        required_reviews: requiredReviews,
+      },
     }
   }
 
   const responsesRes = await db.query(
-    `SELECT id, reviewed_user_id, scores, answers, comments, created_at, updated_at
+    `SELECT id, stage_no, reviewed_user_id, scores, answers, comments, created_at, updated_at
     FROM peer_review_responses
     WHERE questionnaire_id = $1 AND project_id = $2 AND reviewer_id = $3
+      AND stage_no = $4 AND updated_at >= $5
     ORDER BY id`,
-    [questionnaire.id, projectId, studentId],
+    [
+      questionnaire.id,
+      projectId,
+      studentId,
+      stageNo,
+      questionnaire.updated_at,
+    ],
+  )
+  const gateState = peerReviewStates.stages[stageNo]
+  const reviewedIds = new Set(
+    responsesRes.rows.map((row) => String(row.reviewed_user_id)),
+  )
+  const myComplete = membersRes.rows.every((member) =>
+    reviewedIds.has(String(member.id)),
   )
 
   return {
     questionnaire,
     teammates: membersRes.rows,
+    stage: {
+      stage_no: stageNo,
+      status: submission?.status || 'not_started',
+      submitted_at: submission?.submitted_at || null,
+      available: Boolean(submission?.submitted_at),
+    },
     my_responses: responsesRes.rows.map((row) => ({
       ...row,
       scores: row.scores || {},
       answers: row.answers || {},
     })),
+    completion: {
+      ...gateState,
+      my_complete: myComplete,
+      group_complete: gateState.complete,
+      completed_reviews: reviewedIds.size,
+      required_reviews: membersRes.rows.length,
+    },
   }
 }
 
@@ -170,6 +309,21 @@ export async function submitStudentPeerReview(
   }
 
   return transaction(pool, async (client) => {
+    const stageSubmission = await client.query(
+      `SELECT ss.submitted_at
+      FROM stage_submissions ss
+      JOIN form_stages fs ON fs.id = ss.stage_id
+      WHERE ss.project_id = $1 AND fs.stage_no = $2`,
+      [projectId, input.stage_no],
+    )
+    if (!stageSubmission.rows[0]?.submitted_at) {
+      throw new HttpError(
+        409,
+        'FORM_NOT_SUBMITTED',
+        `Form ${input.stage_no} must be submitted before its peer review.`,
+      )
+    }
+
     const questionnaire = input.questionnaire_id
       ? (
           await client.query(
@@ -226,6 +380,49 @@ export async function submitStudentPeerReview(
         continue
       }
 
+      if (criterion.type === 'yes_no') {
+        const answer = input.answers?.[criterion.key]
+        const explanationKey = `${criterion.key}_reason`
+        if (
+          criterion.required !== false &&
+          answer !== 'yes' &&
+          answer !== 'no'
+        ) {
+          throw new HttpError(
+            400,
+            'VALIDATION_ERROR',
+            `Answer for "${criterion.label}" must be Yes or No.`,
+          )
+        }
+        if (answer !== undefined && answer !== 'yes' && answer !== 'no') {
+          throw new HttpError(
+            400,
+            'VALIDATION_ERROR',
+            `Answer for "${criterion.label}" must be Yes or No.`,
+          )
+        }
+        if (answer !== undefined) cleanAnswers[criterion.key] = answer
+        if (answer === 'no') {
+          const explanation = input.answers?.[explanationKey]?.trim() || ''
+          if (explanation.length < 100) {
+            throw new HttpError(
+              400,
+              'VALIDATION_ERROR',
+              `Explanation for "${criterion.label}" must be at least 100 characters when answering No.`,
+            )
+          }
+          if (explanation.length > 2000) {
+            throw new HttpError(
+              400,
+              'VALIDATION_ERROR',
+              `Explanation for "${criterion.label}" must be at most 2000 characters.`,
+            )
+          }
+          cleanAnswers[explanationKey] = explanation
+        }
+        continue
+      }
+
       const minScore = Number(criterion.min_score ?? 1)
       const maxScore = Number(criterion.max_score ?? 5)
       const score = input.scores?.[criterion.key]
@@ -247,18 +444,21 @@ export async function submitStudentPeerReview(
 
     const { rows } = await client.query(
       `INSERT INTO peer_review_responses (
-        questionnaire_id, project_id, reviewer_id, reviewed_user_id, scores, answers, comments
-      ) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)
-      ON CONFLICT (questionnaire_id, project_id, reviewer_id, reviewed_user_id)
+        questionnaire_id, project_id, stage_no, reviewer_id, reviewed_user_id,
+        scores, answers, comments
+      ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8)
+      ON CONFLICT (questionnaire_id, project_id, stage_no, reviewer_id, reviewed_user_id)
       DO UPDATE SET
         scores = EXCLUDED.scores,
         answers = EXCLUDED.answers,
         comments = EXCLUDED.comments,
         updated_at = NOW()
-      RETURNING id, questionnaire_id, project_id, reviewer_id, reviewed_user_id, scores, answers, comments, created_at, updated_at`,
+      RETURNING id, questionnaire_id, project_id, stage_no, reviewer_id,
+        reviewed_user_id, scores, answers, comments, created_at, updated_at`,
       [
         questionnaire.id,
         projectId,
+        input.stage_no,
         studentId,
         input.reviewed_user_id,
         JSON.stringify(cleanScores),
@@ -274,6 +474,7 @@ export async function submitStudentPeerReview(
       `projects/${projectId}`,
       {
         questionnaire_id: questionnaire.id,
+        stage_no: input.stage_no,
         reviewed_user_id: input.reviewed_user_id,
       },
     )
@@ -309,19 +510,20 @@ export async function loadGroupPeerReviewSummary(
   }
 
   const responsesRes = await db.query(
-    `SELECT pr.id, pr.reviewer_id, r1.name AS reviewer_name,
+    `SELECT pr.id, pr.stage_no, pr.reviewer_id, r1.name AS reviewer_name,
       pr.reviewed_user_id, r2.name AS reviewed_user_name,
       pr.scores, pr.answers, pr.comments, pr.created_at, pr.updated_at
     FROM peer_review_responses pr
     JOIN users r1 ON r1.id = pr.reviewer_id
     JOIN users r2 ON r2.id = pr.reviewed_user_id
     WHERE pr.questionnaire_id = $1 AND pr.project_id = $2
-    ORDER BY pr.updated_at DESC, pr.id DESC`,
+    ORDER BY pr.stage_no, pr.updated_at DESC, pr.id DESC`,
     [questionnaire.id, projectId],
   )
 
   const criteria = normalizeCriteriaList(questionnaire.criteria)
-  const ratingCriteria = criteria.filter((c) => c.type !== 'essay')
+  const ratingCriteria = criteria.filter((c) => c.type === 'rating')
+  const yesNoCriteria = criteria.filter((c) => c.type === 'yes_no')
   const summary = membersRes.rows.map((member) => {
     const received = responsesRes.rows.filter(
       (row) => String(row.reviewed_user_id) === String(member.id),
@@ -346,6 +548,18 @@ export async function loadGroupPeerReviewSummary(
       }
     }
 
+    const yesNoCounts = {}
+    for (const criterion of yesNoCriteria) {
+      yesNoCounts[criterion.key] = {
+        yes: received.filter(
+          (row) => row.answers?.[criterion.key] === 'yes',
+        ).length,
+        no: received.filter(
+          (row) => row.answers?.[criterion.key] === 'no',
+        ).length,
+      }
+    }
+
     return {
       user_id: String(member.id),
       student_staff_id: member.student_staff_id,
@@ -356,6 +570,7 @@ export async function loadGroupPeerReviewSummary(
         ? Number((totalScoreSum / totalScoreCount).toFixed(2))
         : null,
       criteria_averages: criteriaAverages,
+      yes_no_counts: yesNoCounts,
     }
   })
 

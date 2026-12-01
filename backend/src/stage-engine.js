@@ -1,6 +1,7 @@
 import { HttpError } from './errors.js'
 import { audit, transaction } from './db.js'
 import { loadProjectAccess } from './permissions.js'
+import { loadPeerReviewGateStates } from './peer-review.js'
 
 /*
  * Stage engine: the single place for the rules of the 5 sequential forms.
@@ -8,6 +9,7 @@ import { loadProjectAccess } from './permissions.js'
  * Rules
  * - A form is unlocked only when the previous ACTIVE form is approved. Inactive forms
  *   (not announced yet) are skipped, so only the announced forms gate each other.
+ * - Every group member must review each submitted form before the next active form.
  * - Students may edit or re-upload a form until it is approved.
  * - Submitting after the effective deadline is allowed but marks the form late and
  *   stores a penalty (default 5%). The penalty is decided by the FIRST submission, so
@@ -21,7 +23,6 @@ export const STAGE_STATUS = Object.freeze({
   NOT_STARTED: 'not_started',
   DRAFT: 'draft',
   SUBMITTED: 'submitted',
-  UNDER_REVIEW: 'under_review',
   REVISION_NEEDED: 'revision_needed',
   APPROVED: 'approved',
 })
@@ -29,13 +30,16 @@ export const STAGE_STATUS = Object.freeze({
 export const STAGE_ACTION = Object.freeze({
   SAVE_DRAFT: 'save_draft',
   SUBMIT: 'submit',
-  START_REVIEW: 'start_review',
   APPROVE: 'approve',
   REQUEST_REVISION: 'request_revision',
 })
 
-// The admin status override still writes these project-level values into stages.
-const LEGACY_STATUS = { resubmitted: 'submitted', published: 'approved' }
+// Normalize statuses retained in records from earlier workflow versions.
+const LEGACY_STATUS = {
+  under_review: 'submitted',
+  resubmitted: 'submitted',
+  published: 'approved',
+}
 
 export function normalizeStatus(status) {
   if (!status) return STAGE_STATUS.NOT_STARTED
@@ -48,12 +52,6 @@ const TRANSITIONS = {
   revision_needed: { save_draft: 'revision_needed', submit: 'submitted' },
   submitted: {
     save_draft: 'submitted',
-    start_review: 'under_review',
-    approve: 'approved',
-    request_revision: 'revision_needed',
-  },
-  under_review: {
-    save_draft: 'under_review',
     approve: 'approved',
     request_revision: 'revision_needed',
   },
@@ -98,11 +96,13 @@ export function computeStageStates({
   stages,
   submissions,
   extensions,
+  peerReviews = {},
   now = new Date(),
 }) {
   const ordered = [...stages].sort((a, b) => a.stage_no - b.stage_no)
   const current = toDate(now)
   let previousApproved = true
+  let previousActiveStageNo = null
 
   return ordered.map((stage) => {
     const submission = submissions.find(
@@ -114,6 +114,10 @@ export function computeStageStates({
       extensions.filter((item) => String(item.stage_id) === String(stage.id)),
     )
     const percent = Number(stage.late_penalty_percent ?? 5)
+    const peerReviewBefore =
+      previousActiveStageNo == null
+        ? null
+        : peerReviews[previousActiveStageNo]
 
     let locked = false
     let lockedReason = null
@@ -123,8 +127,18 @@ export function computeStageStates({
     } else if (!previousApproved) {
       locked = true
       lockedReason = 'PREVIOUS_FORM_NOT_APPROVED'
+    } else if (
+      peerReviewBefore?.required &&
+      !peerReviewBefore.complete &&
+      (status === STAGE_STATUS.NOT_STARTED || status === STAGE_STATUS.DRAFT)
+    ) {
+      locked = true
+      lockedReason = 'PEER_REVIEW_INCOMPLETE'
     }
-    if (stage.is_active) previousApproved = !locked && status === 'approved'
+    if (stage.is_active) {
+      previousApproved = !locked && status === 'approved'
+      previousActiveStageNo = stage.stage_no
+    }
 
     const waiting =
       status === 'not_started' ||
@@ -142,6 +156,9 @@ export function computeStageStates({
       status,
       locked,
       locked_reason: lockedReason,
+      peer_review_before: peerReviewBefore,
+      peer_review_after: peerReviews[stage.stage_no] || null,
+      has_submitted: hasSubmitted,
       deadline,
       deadline_source: source,
       late_penalty_percent: percent,
@@ -190,16 +207,17 @@ export async function loadStageStates(db, projectId, now = new Date()) {
     FROM deadline_extensions WHERE project_id = $1 ORDER BY created_at, id`,
     [projectId],
   )
+  const peerReviews = await loadPeerReviewGateStates(db, projectId)
   return computeStageStates({
     stages: stages.rows,
     submissions: submissions.rows,
     extensions: extensions.rows,
+    peerReviews: peerReviews.stages,
     now,
   })
 }
 
 const REVIEW_ACTIONS = [
-  STAGE_ACTION.START_REVIEW,
   STAGE_ACTION.APPROVE,
   STAGE_ACTION.REQUEST_REVISION,
 ]
@@ -207,7 +225,6 @@ const REVIEW_ACTIONS = [
 // Project-level status follows the LAST active form only.
 const PROJECT_STATUS_BY_ACTION = {
   submit: 'submitted',
-  start_review: 'under_review',
   request_revision: 'revision_needed',
   approve: 'published',
 }
@@ -266,6 +283,21 @@ export async function transitionStage(
       throw new HttpError(409, 'STAGE_NOT_AVAILABLE', 'This form is not announced yet.')
     }
     if (state.locked) {
+      if (state.locked_reason === 'PEER_REVIEW_INCOMPLETE') {
+        throw new HttpError(
+          409,
+          'PEER_REVIEW_INCOMPLETE',
+          'Every group member must complete the peer review before proceeding to the next form.',
+          [
+            {
+              message: `${state.peer_review_before.completed_reviewers} of ${state.peer_review_before.total_reviewers} group members completed peer review.`,
+              completed_reviewers:
+                state.peer_review_before.completed_reviewers,
+              total_reviewers: state.peer_review_before.total_reviewers,
+            },
+          ],
+        )
+      }
       throw new HttpError(
         409,
         'STAGE_LOCKED',

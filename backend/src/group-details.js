@@ -7,8 +7,7 @@ const projectSummarySql = `
     p.thumbnail_url, p.youtube_url, p.form4_video_url, p.created_at,
     jsonb_build_object(
       'id', pe.id::text,
-      'academic_year', pe.academic_year,
-      'semester', pe.semester
+      'academic_year', pe.academic_year
     ) AS period,
     CASE WHEN a.id IS NOT NULL THEN jsonb_build_object(
       'id', a.id::text,
@@ -93,7 +92,8 @@ export async function loadProjectWorkflowDetail(
   )
   const historyResult = await db.query(
     `SELECT sh.id, sh.stage_submission_id, fs.stage_no, sh.from_status,
-      sh.to_status, sh.changed_by, u.name AS changed_by_name, sh.note,
+      sh.to_status, sh.changed_by, u.name AS changed_by_name,
+      u.role AS changed_by_role, sh.note,
       sh.created_at
     FROM status_history sh
     JOIN stage_submissions ss ON ss.id = sh.stage_submission_id
@@ -219,8 +219,7 @@ export async function listProjectGroups(
     `SELECT p.id, p.title, p.team_name, p.status, p.is_published, p.created_at,
       jsonb_build_object(
         'id', pe.id::text,
-        'academic_year', pe.academic_year,
-        'semester', pe.semester
+        'academic_year', pe.academic_year
       ) AS period,
       CASE WHEN a.id IS NOT NULL THEN jsonb_build_object(
         'id', a.id::text,

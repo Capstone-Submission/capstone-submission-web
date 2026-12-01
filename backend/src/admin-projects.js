@@ -12,7 +12,6 @@ import {
 const statuses = z.enum([
   'draft',
   'submitted',
-  'under_review',
   'revision_needed',
   'resubmitted',
   'approved',
@@ -40,7 +39,7 @@ export function adminProjectsRouter(pool) {
     )
     const { rows } = await pool.query(
       `SELECT p.id, p.title, p.team_name, p.status, p.is_published,
-      jsonb_build_object('academic_year', pe.academic_year, 'semester', pe.semester) AS period,
+      jsonb_build_object('academic_year', pe.academic_year) AS period,
       CASE WHEN u.id IS NOT NULL THEN jsonb_build_object('id', u.id::text, 'name', u.name, 'is_active', u.is_active) END AS advisor
       FROM projects p JOIN periods pe ON pe.id = p.period_id LEFT JOIN users u ON u.id = p.advisor_id
       ${where} ORDER BY p.created_at DESC, p.id DESC LIMIT $3 OFFSET $4`,

@@ -19,7 +19,7 @@ const resources = {
   },
   periods: {
     table: 'periods',
-    fields: ['academic_year', 'semester'],
+    fields: ['academic_year'],
     schema: z.strictObject({
       academic_year: z
         .string()
@@ -28,7 +28,6 @@ const resources = {
           (value) => Number(value.slice(5)) === Number(value.slice(0, 4)) + 1,
           'Use consecutive years, for example 2026/2027.',
         ),
-      semester: z.number().int().min(1).max(2),
     }),
   },
 }

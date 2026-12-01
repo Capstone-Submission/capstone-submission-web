@@ -139,7 +139,7 @@ export function formStagesRouter(pool) {
   router.get('/period-form-deadlines', async (request, response) => {
     const [periodsRes, stagesRes, overridesRes] = await Promise.all([
       pool.query(
-        'SELECT id, academic_year, semester FROM periods ORDER BY academic_year DESC, semester DESC, id DESC',
+        'SELECT id, academic_year FROM periods ORDER BY academic_year DESC, id DESC',
       ),
       pool.query(
         `SELECT ${stageColumns} FROM form_stages ORDER BY stage_no, id`,
@@ -184,7 +184,7 @@ export function formStagesRouter(pool) {
     const periodId = parse(idSchema, request.params.periodId)
     const period = requireRow(
       await pool.query(
-        'SELECT id, academic_year, semester FROM periods WHERE id = $1',
+        'SELECT id, academic_year FROM periods WHERE id = $1',
         [periodId],
       ),
     )
@@ -204,7 +204,7 @@ export function formStagesRouter(pool) {
     const updated = await transaction(pool, async (client) => {
       const period = requireRow(
         await client.query(
-          'SELECT id, academic_year, semester FROM periods WHERE id = $1 FOR SHARE',
+          'SELECT id, academic_year FROM periods WHERE id = $1 FOR SHARE',
           [periodId],
         ),
       )
@@ -281,7 +281,6 @@ export function formStagesRouter(pool) {
         `periods/${periodId}`,
         {
           academic_year: period.academic_year,
-          semester: period.semester,
           stages: afterStages,
         },
       )
