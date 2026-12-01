@@ -103,7 +103,7 @@ const updateQuestionnaireSchema = z
 
 const submitPeerReviewSchema = z.strictObject({
   questionnaire_id: idSchema.optional(),
-  stage_no: z.coerce.number().int().min(1).max(5),
+  stage_no: z.coerce.number().int().min(1).max(20),
   reviewed_user_id: idSchema,
   scores: z.record(z.string().min(1), z.number().int()).optional().default({}),
   answers: z.record(z.string().min(1), z.string()).optional().default({}),
@@ -132,7 +132,12 @@ export async function getActiveQuestionnaire(db) {
   }
 }
 
-export async function loadPeerReviewGateStates(db, projectId, activeQuestionnaire) {
+export async function loadPeerReviewGateStates(
+  db,
+  projectId,
+  activeQuestionnaire,
+  stageNumbers = null,
+) {
   const questionnaire =
     activeQuestionnaire === undefined
       ? await getActiveQuestionnaire(db)
@@ -165,9 +170,18 @@ export async function loadPeerReviewGateStates(db, projectId, activeQuestionnair
     }
   }
 
+  const stageNoSet = new Set([1, 2, 3, 4, 5])
+  for (const stageNo of responsesByStage.keys()) stageNoSet.add(stageNo)
+  if (Array.isArray(stageNumbers)) {
+    for (const stageNo of stageNumbers) {
+      const n = Number(stageNo)
+      if (Number.isInteger(n) && n >= 1) stageNoSet.add(n)
+    }
+  }
+  const orderedStageNos = [...stageNoSet].sort((a, b) => a - b)
+
   const stages = Object.fromEntries(
-    Array.from({ length: 5 }, (_, index) => {
-      const stageNo = index + 1
+    orderedStageNos.map((stageNo) => {
       const responsesByReviewer = responsesByStage.get(stageNo) || new Map()
       const completedReviewers = memberIds.filter((reviewerId) => {
         const reviewedIds = responsesByReviewer.get(reviewerId) || new Set()
@@ -207,6 +221,7 @@ export async function loadStudentPeerReviewState(
     db,
     projectId,
     questionnaire,
+    [stageNo],
   )
   const membersRes = await db.query(
     `SELECT u.id, u.student_staff_id, u.name, pm.is_leader

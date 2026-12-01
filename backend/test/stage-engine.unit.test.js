@@ -288,3 +288,34 @@ test('permission matrix: who can do what on one project', () => {
   assert.equal(admin.edit_stage, false)
   assert.equal(admin.submit_stage, false)
 })
+
+test('supports 6 sequential forms with custom required_documents on Form 6', () => {
+  const sixStages = [
+    ...stages(),
+    {
+      id: 6,
+      stage_no: 6,
+      name: 'Form 6 — Final Reports',
+      default_deadline: '2026-12-30T00:00:00Z',
+      is_active: true,
+      late_penalty_percent: '5.00',
+      required_documents: ['group_report', 'individual_report'],
+    },
+  ]
+  const approvedFive = [1, 2, 3, 4, 5].map((id) => ({
+    stage_id: id,
+    status: 'approved',
+  }))
+  const result = computeStageStates({
+    stages: sixStages,
+    submissions: approvedFive,
+    extensions: [],
+  })
+  assert.equal(result.length, 6)
+  assert.equal(result[5].stage_no, 6)
+  assert.equal(result[5].locked, false)
+  assert.deepEqual(result[5].required_documents, [
+    'group_report',
+    'individual_report',
+  ])
+})

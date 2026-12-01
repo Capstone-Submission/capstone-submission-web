@@ -28,7 +28,7 @@ const extensionSchema = z.strictObject({
   reason: z.string().trim().min(1).max(2000),
 })
 
-const stageNoSchema = z.coerce.number().int().min(1).max(5)
+const stageNoSchema = z.coerce.number().int().min(1).max(20)
 
 const changeRequestsQuerySchema = z.strictObject({
   ...paginationShape,
@@ -93,7 +93,18 @@ export function adminGroupsRouter(pool) {
           JOIN projects p ON p.id = $1
           LEFT JOIN period_form_deadlines pfd
             ON pfd.period_id = p.period_id AND pfd.stage_id = fs.id
-          WHERE fs.stage_no = $2`,
+          WHERE fs.stage_no = $2
+            AND (
+              (EXISTS (
+                SELECT 1 FROM period_form_deadlines x WHERE x.period_id = p.period_id
+              ) AND pfd.id IS NOT NULL)
+              OR (
+                NOT EXISTS (
+                  SELECT 1 FROM period_form_deadlines x WHERE x.period_id = p.period_id
+                )
+                AND fs.stage_no <= 5
+              )
+            )`,
           [projectId, stageNo],
         )
         const stage = stageRes.rows[0]

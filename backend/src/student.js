@@ -16,7 +16,7 @@ import {
 } from './peer-review.js'
 import { parse } from './validation.js'
 
-const stageNoSchema = z.coerce.number().int().min(1).max(5)
+const stageNoSchema = z.coerce.number().int().min(1).max(20)
 const formTemplates = Object.freeze({
   1: fileURLToPath(
     new URL('../templates/form references/FORM 1.docx', import.meta.url),
@@ -125,7 +125,15 @@ export function studentRouter({ pool, config }) {
 
   router.get('/stages/:stageNo/template', (request, response, next) => {
     const stageNo = parse(stageNoSchema, request.params.stageNo)
-    response.download(formTemplates[stageNo], `FORM ${stageNo}.docx`, (error) => {
+    const templatePath = formTemplates[stageNo]
+    if (!templatePath) {
+      throw new HttpError(
+        404,
+        'TEMPLATE_NOT_FOUND',
+        `No reference template is available for Form ${stageNo}.`,
+      )
+    }
+    response.download(templatePath, `FORM ${stageNo}.docx`, (error) => {
       if (error) next(error)
     })
   })

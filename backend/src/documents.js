@@ -12,7 +12,11 @@ import { requireAuth } from './auth.js'
 import { loadProjectAccess } from './permissions.js'
 import { loadStageStates, STAGE_STATUS } from './stage-engine.js'
 import { idSchema, parse } from './validation.js'
-import { FINAL_DOCUMENT_TYPES } from './document-checklist.js'
+import {
+  FINAL_DOCUMENT_TYPES,
+  isGenericFormDocType,
+  resolveRequiredDocuments,
+} from './document-checklist.js'
 
 const PDF_MAGIC = Buffer.from('%PDF-')
 const MAX_UPLOAD_HARD_LIMIT_BYTES = 100 * 1024 * 1024
@@ -124,30 +128,27 @@ export async function saveStagePdfUpload(
   }
 
   try {
-    if (!Number.isInteger(stageNo) || stageNo < 1 || stageNo > 5) {
+    if (!Number.isInteger(stageNo) || stageNo < 1 || stageNo > 20) {
       throw new HttpError(
         400,
         'INVALID_STAGE',
-        'Form number must be between 1 and 5.',
+        'Form number must be between 1 and 20.',
       )
     }
 
     const input = parse(uploadBodySchema, body || {})
     const docType = input.doc_type || `form_${stageNo}`
-    if (stageNo === 5 && !FINAL_DOCUMENT_TYPES.includes(docType)) {
-      throw new HttpError(
-        400,
-        'INVALID_DOCUMENT_TYPE',
-        'Choose one of the ten final document types for Form 5.',
-      )
-    }
 
     const extension = path.extname(file.originalname || '').toLowerCase()
-    if (extension && extension !== '.pdf' && stageNo <= 4) {
+    if (
+      extension &&
+      extension !== '.pdf' &&
+      !FINAL_DOCUMENT_TYPES.includes(docType)
+    ) {
       throw new HttpError(
         400,
         'INVALID_FILE_TYPE',
-        'Forms 1 to 4 accept PDF files only.',
+        'Form uploads accept PDF files only.',
       )
     }
 
@@ -221,6 +222,26 @@ export async function saveStagePdfUpload(
         )
       }
 
+      const requiredDocs = resolveRequiredDocuments(
+        stageNo,
+        stageState.required_documents,
+      )
+      const typedRequiredDocs = requiredDocs.filter(
+        (type) => !isGenericFormDocType(type),
+      )
+      const allowsGenericPdf =
+        requiredDocs.length === 0 ||
+        requiredDocs.some((type) => isGenericFormDocType(type))
+      const typedOnlyStage = typedRequiredDocs.length > 0 && !allowsGenericPdf
+
+      if (typedOnlyStage && !typedRequiredDocs.includes(docType)) {
+        throw new HttpError(
+          400,
+          'INVALID_DOCUMENT_TYPE',
+          `Choose one of the configured document types for Form ${stageNo}.`,
+        )
+      }
+
       const settingsRow = await client.query(
         'SELECT value FROM system_settings WHERE id = 1',
       )
@@ -260,6 +281,9 @@ export async function saveStagePdfUpload(
         )
       ).rows[0]
 
+      const isTypedDoc =
+        typedRequiredDocs.includes(docType) || docType === 'individual_report'
+
       if (input.replace_document_id) {
         const existingDoc = await client.query(
           `SELECT id, size_bytes, doc_type, member_id FROM documents
@@ -275,7 +299,7 @@ export async function saveStagePdfUpload(
         }
         const previous = existingDoc.rows[0]
         if (
-          stageNo === 5 &&
+          (typedOnlyStage || isTypedDoc) &&
           (previous.doc_type !== docType ||
             (docType === 'individual_report' &&
               String(previous.member_id) !== String(membership?.id)))
@@ -290,22 +314,7 @@ export async function saveStagePdfUpload(
           `UPDATE documents SET status = 'archived' WHERE id = $1`,
           [existingDoc.rows[0].id],
         )
-      } else if (stageNo < 5) {
-        const activeCountRes = await client.query(
-          `SELECT COUNT(*) FROM documents
-          WHERE stage_submission_id = $1 AND status = 'active'`,
-          [submission.id],
-        )
-        if (Number(activeCountRes.rows[0].count) >= maxPdfsPerForm) {
-          throw new HttpError(
-            409,
-            'UPLOAD_LIMIT_REACHED',
-            `A maximum of ${maxPdfsPerForm} PDF files is allowed per form. Replace an existing file instead.`,
-          )
-        }
-      }
-
-      if (stageNo === 5 && !input.replace_document_id) {
+      } else if (typedRequiredDocs.includes(docType)) {
         const duplicate = await client.query(
           `SELECT id FROM documents WHERE stage_submission_id = $1 AND doc_type = $2
           AND status = 'active' AND (member_id IS NOT DISTINCT FROM $3::bigint)`,
@@ -320,6 +329,26 @@ export async function saveStagePdfUpload(
             409,
             'DOCUMENT_ALREADY_EXISTS',
             'This document is already uploaded. Replace its current version instead.',
+          )
+        }
+      } else {
+        const activeCountRes = typedRequiredDocs.length
+          ? await client.query(
+              `SELECT COUNT(*) FROM documents
+              WHERE stage_submission_id = $1 AND status = 'active'
+                AND NOT (doc_type = ANY($2::text[]))`,
+              [submission.id, typedRequiredDocs],
+            )
+          : await client.query(
+              `SELECT COUNT(*) FROM documents
+              WHERE stage_submission_id = $1 AND status = 'active'`,
+              [submission.id],
+            )
+        if (Number(activeCountRes.rows[0].count) >= maxPdfsPerForm) {
+          throw new HttpError(
+            409,
+            'UPLOAD_LIMIT_REACHED',
+            `A maximum of ${maxPdfsPerForm} PDF files is allowed per form. Replace an existing file instead.`,
           )
         }
       }

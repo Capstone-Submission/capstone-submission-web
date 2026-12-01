@@ -18,6 +18,8 @@ function createWorkflowMockPool() {
       { id: '4', student_staff_id: 'STU-1', name: 'Leader Student', role: 'student', study_program_id: '1', email: 'stu1@example.invalid', is_active: true },
       { id: '5', student_staff_id: 'STU-2', name: 'Member Student', role: 'student', study_program_id: '1', email: 'stu2@example.invalid', is_active: true },
       { id: '6', student_staff_id: 'STU-3', name: 'Outsider Student', role: 'student', study_program_id: '1', email: 'stu3@example.invalid', is_active: true },
+      { id: '7', student_staff_id: 'STU-P2-1', name: 'Period 2 Leader', role: 'student', study_program_id: '1', email: 'stup21@example.invalid', is_active: true },
+      { id: '8', student_staff_id: 'STU-P2-2', name: 'Period 2 Member', role: 'student', study_program_id: '1', email: 'stup22@example.invalid', is_active: true },
     ],
     periods: [
       { id: '1', academic_year: '2025/2026' },
@@ -40,10 +42,26 @@ function createWorkflowMockPool() {
         form4_video_url: null,
         created_at: new Date().toISOString(),
       },
+      {
+        id: '20',
+        title: 'Capstone Beta 2026',
+        overview: 'Period 2 project',
+        team_name: 'Team Beta',
+        advisor_id: '2',
+        period_id: '2',
+        status: 'draft',
+        is_published: false,
+        thumbnail_url: null,
+        youtube_url: null,
+        form4_video_url: null,
+        created_at: new Date().toISOString(),
+      },
     ],
     projectMembers: [
       { id: '101', project_id: '10', user_id: '4', study_program_id: '1', is_leader: true },
       { id: '102', project_id: '10', user_id: '5', study_program_id: '1', is_leader: false },
+      { id: '201', project_id: '20', user_id: '7', study_program_id: '1', is_leader: true },
+      { id: '202', project_id: '20', user_id: '8', study_program_id: '1', is_leader: false },
     ],
     formStages: [
       { id: '1', stage_no: 1, name: 'Form 1', default_deadline: '2030-01-10T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
@@ -103,48 +121,113 @@ function createWorkflowMockPool() {
 
     if (q.includes('FROM form_stages fs LEFT JOIN projects p ON p.id = $1 LEFT JOIN period_form_deadlines pfd')) {
       const project = state.projects.find((p) => p.id === String(params[0]))
-      const rows = [...state.formStages]
-        .sort((a, b) => a.stage_no - b.stage_no)
-        .map((stage) => {
-          const ov = project
-            ? state.periodFormDeadlines.find(
-                (r) => r.period_id === project.period_id && r.stage_id === stage.id,
-              )
-            : null
-          return {
-            id: stage.id,
-            stage_no: stage.stage_no,
-            name: stage.name,
-            default_deadline: ov ? ov.deadline : stage.default_deadline,
-            is_active: ov ? ov.is_active : stage.is_active,
-            late_penalty_percent: ov ? ov.late_penalty_percent : stage.late_penalty_percent,
-          }
-        })
+      const periodOverrides = project
+        ? state.periodFormDeadlines.filter((r) => r.period_id === project.period_id)
+        : []
+      const rows =
+        periodOverrides.length > 0
+          ? periodOverrides
+              .map((ov) => {
+                const stage = state.formStages.find((s) => s.id === ov.stage_id)
+                if (!stage) return null
+                return {
+                  id: stage.id,
+                  stage_no: stage.stage_no,
+                  name: ov.name || stage.name,
+                  default_deadline: ov.deadline,
+                  is_active: ov.is_active,
+                  late_penalty_percent: ov.late_penalty_percent,
+                  required_documents: ov.required_documents ?? null,
+                }
+              })
+              .filter(Boolean)
+              .sort((a, b) => a.stage_no - b.stage_no)
+          : [...state.formStages]
+              .filter((s) => s.stage_no <= 5)
+              .sort((a, b) => a.stage_no - b.stage_no)
+              .map((stage) => ({
+                id: stage.id,
+                stage_no: stage.stage_no,
+                name: stage.name,
+                default_deadline: stage.default_deadline,
+                is_active: stage.is_active,
+                late_penalty_percent: stage.late_penalty_percent,
+                required_documents: null,
+              }))
       return Promise.resolve({ rows, rowCount: rows.length })
     }
 
-    if (q.startsWith('SELECT fs.id AS stage_id, fs.stage_no, fs.name')) {
+    if (q.startsWith('SELECT fs.id AS stage_id, fs.stage_no,')) {
       const periodId = String(params[0])
-      const rows = [...state.formStages]
-        .sort((a, b) => a.stage_no - b.stage_no)
-        .map((stage) => {
-          const ov = state.periodFormDeadlines.find(
-            (r) => r.period_id === periodId && r.stage_id === stage.id,
-          )
-          return {
-            stage_id: stage.id,
-            stage_no: stage.stage_no,
-            name: stage.name,
-            deadline: ov ? ov.deadline : stage.default_deadline,
-            is_active: ov ? ov.is_active : stage.is_active,
-            late_penalty_percent: ov ? ov.late_penalty_percent : stage.late_penalty_percent,
-            is_customized: Boolean(ov),
-          }
-        })
+      const periodOverrides = state.periodFormDeadlines.filter((r) => r.period_id === periodId)
+      const rows =
+        periodOverrides.length > 0
+          ? periodOverrides
+              .map((ov) => {
+                const stage = state.formStages.find((s) => s.id === ov.stage_id)
+                if (!stage) return null
+                return {
+                  stage_id: stage.id,
+                  stage_no: stage.stage_no,
+                  name: ov.name || stage.name,
+                  deadline: ov.deadline,
+                  is_active: ov.is_active,
+                  late_penalty_percent: ov.late_penalty_percent,
+                  required_documents: ov.required_documents ?? null,
+                  is_customized: true,
+                }
+              })
+              .filter(Boolean)
+              .sort((a, b) => a.stage_no - b.stage_no)
+          : [...state.formStages]
+              .filter((s) => s.stage_no <= 5)
+              .sort((a, b) => a.stage_no - b.stage_no)
+              .map((stage) => ({
+                stage_id: stage.id,
+                stage_no: stage.stage_no,
+                name: stage.name,
+                deadline: stage.default_deadline,
+                is_active: stage.is_active,
+                late_penalty_percent: stage.late_penalty_percent,
+                required_documents: null,
+                is_customized: false,
+              }))
       return Promise.resolve({ rows, rowCount: rows.length })
     }
 
-    if (q.startsWith('SELECT id, academic_year FROM periods WHERE id = $1')) {
+    if (q.startsWith('SELECT COUNT(*) FROM period_form_deadlines WHERE period_id = $1')) {
+      const count = state.periodFormDeadlines.filter((r) => r.period_id === String(params[0])).length
+      return Promise.resolve({ rows: [{ count: String(count) }], rowCount: 1 })
+    }
+
+    if (q.startsWith('SELECT id, stage_no, name, default_deadline, is_active, late_penalty_percent FROM form_stages WHERE stage_no <= 5')) {
+      const rows = [...state.formStages]
+        .filter((s) => s.stage_no <= 5)
+        .sort((a, b) => a.stage_no - b.stage_no)
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('SELECT id, stage_no, name, default_deadline, is_active, late_penalty_percent FROM form_stages WHERE stage_no = $1')) {
+      const st = state.formStages.find((s) => s.stage_no === Number(params[0]))
+      return Promise.resolve({ rows: st ? [{ ...st }] : [], rowCount: st ? 1 : 0 })
+    }
+
+    if (q.startsWith('INSERT INTO form_stages')) {
+      const existing = state.formStages.find((s) => s.stage_no === Number(params[0]))
+      if (existing) return Promise.resolve({ rows: [], rowCount: 0 })
+      const row = {
+        id: nextId(),
+        stage_no: Number(params[0]),
+        name: params[1],
+        default_deadline: null,
+        is_active: false,
+        late_penalty_percent: '5.00',
+      }
+      state.formStages.push(row)
+      return Promise.resolve({ rows: [{ ...row }], rowCount: 1 })
+    }
+
+    if (q.startsWith('SELECT id, academic_year FROM periods WHERE id = $1') || q.startsWith('SELECT id FROM periods WHERE id = $1')) {
       const pe = state.periods.find((p) => p.id === String(params[0]))
       return Promise.resolve({ rows: pe ? [{ ...pe }] : [], rowCount: pe ? 1 : 0 })
     }
@@ -153,7 +236,7 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: [...state.periods].reverse(), rowCount: state.periods.length })
     }
 
-    if (q === 'SELECT period_id, stage_id, deadline, is_active, late_penalty_percent FROM period_form_deadlines') {
+    if (q === 'SELECT period_id, stage_id, name, deadline, is_active, late_penalty_percent, required_documents FROM period_form_deadlines') {
       return Promise.resolve({ rows: state.periodFormDeadlines, rowCount: state.periodFormDeadlines.length })
     }
 
@@ -163,35 +246,69 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows, rowCount: rows.length })
     }
 
-    if (q.startsWith('SELECT stage_id, deadline, is_active, late_penalty_percent FROM period_form_deadlines WHERE period_id = $1 FOR UPDATE')) {
+    if (q.startsWith('SELECT stage_id, name, deadline, is_active, late_penalty_percent, required_documents FROM period_form_deadlines WHERE period_id = $1 FOR UPDATE')) {
       const rows = state.periodFormDeadlines.filter((r) => r.period_id === String(params[0]))
       return Promise.resolve({ rows, rowCount: rows.length })
     }
 
-    if (q.startsWith('UPDATE form_stages SET name = $1 WHERE id = $2')) {
-      const st = state.formStages.find((s) => s.id === String(params[1]))
-      if (st) st.name = params[0]
-      return Promise.resolve({ rows: st ? [{ ...st }] : [], rowCount: st ? 1 : 0 })
+    if (q.startsWith('SELECT name, deadline, is_active, late_penalty_percent, required_documents FROM period_form_deadlines WHERE period_id = $1 AND stage_id = $2')) {
+      const row = state.periodFormDeadlines.find(
+        (r) => r.period_id === String(params[0]) && r.stage_id === String(params[1]),
+      )
+      return Promise.resolve({ rows: row ? [{ ...row }] : [], rowCount: row ? 1 : 0 })
+    }
+
+    if (q.includes('FROM period_form_deadlines pfd JOIN form_stages fs ON fs.id = pfd.stage_id WHERE pfd.period_id = $1')) {
+      const rows = state.periodFormDeadlines
+        .filter((r) => r.period_id === String(params[0]))
+        .map((r) => {
+          const st = state.formStages.find((s) => s.id === r.stage_id)
+          return { stage_id: r.stage_id, stage_no: st?.stage_no, name: r.name || st?.name }
+        })
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.includes('FROM stage_submissions ss JOIN projects p ON p.id = ss.project_id WHERE p.period_id = $1 AND ss.stage_id = $2')) {
+      const found = state.stageSubmissions.some((ss) => {
+        const proj = state.projects.find((p) => p.id === ss.project_id)
+        return proj && proj.period_id === String(params[0]) && ss.stage_id === String(params[1])
+      })
+      return Promise.resolve({ rows: found ? [{ '?column?': 1 }] : [], rowCount: found ? 1 : 0 })
+    }
+
+    if (q.startsWith('DELETE FROM period_form_deadlines WHERE period_id = $1 AND stage_id = $2')) {
+      const idx = state.periodFormDeadlines.findIndex(
+        (r) => r.period_id === String(params[0]) && r.stage_id === String(params[1]),
+      )
+      if (idx >= 0) state.periodFormDeadlines.splice(idx, 1)
+      return Promise.resolve({ rows: [], rowCount: idx >= 0 ? 1 : 0 })
     }
 
     if (q.startsWith('INSERT INTO period_form_deadlines')) {
-      const [periodId, stageId, deadline, isActive, penalty] = params
+      const [periodId, stageId, name, deadline, isActive, penalty, reqDocsJson] = params
+      const reqDocs = typeof reqDocsJson === 'string' ? JSON.parse(reqDocsJson) : reqDocsJson
       const existing = state.periodFormDeadlines.find(
         (r) => r.period_id === String(periodId) && r.stage_id === String(stageId),
       )
       if (existing) {
-        existing.deadline = deadline
-        existing.is_active = isActive
-        existing.late_penalty_percent = String(penalty)
+        if (!q.includes('DO NOTHING')) {
+          existing.name = name
+          existing.deadline = deadline
+          existing.is_active = isActive
+          existing.late_penalty_percent = String(penalty)
+          existing.required_documents = reqDocs
+        }
         return Promise.resolve({ rows: [{ ...existing }], rowCount: 1 })
       }
       const row = {
         id: nextId(),
         period_id: String(periodId),
         stage_id: String(stageId),
+        name,
         deadline,
         is_active: isActive,
         late_penalty_percent: String(penalty),
+        required_documents: reqDocs,
       }
       state.periodFormDeadlines.push(row)
       return Promise.resolve({ rows: [{ ...row }], rowCount: 1 })
@@ -234,7 +351,7 @@ function createWorkflowMockPool() {
     if (q.includes('FROM projects p JOIN periods pe ON pe.id = p.period_id LEFT JOIN users a ON a.id = p.advisor_id WHERE p.id = $1')) {
       const p = state.projects.find((item) => item.id === String(params[0]))
       if (!p) return Promise.resolve({ rows: [], rowCount: 0 })
-      const pe = state.periods[0]
+      const pe = state.periods.find((item) => item.id === p.period_id) || state.periods[0]
       const a = state.users.find((u) => u.id === p.advisor_id)
       const members = state.projectMembers
         .filter((m) => m.project_id === p.id)
@@ -441,9 +558,13 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: [{ value: state.settings }], rowCount: 1 })
     }
 
-    if (q.startsWith('SELECT COUNT(*) FROM documents WHERE stage_submission_id = $1 AND status = \'active\'')) {
+    if (q.startsWith("SELECT COUNT(*) FROM documents WHERE stage_submission_id = $1 AND status = 'active'")) {
+      const excluded = Array.isArray(params[1]) ? params[1] : []
       const count = state.documents.filter(
-        (d) => d.stage_submission_id === String(params[0]) && d.status === 'active',
+        (d) =>
+          d.stage_submission_id === String(params[0]) &&
+          d.status === 'active' &&
+          !excluded.includes(d.doc_type),
       ).length
       return Promise.resolve({ rows: [{ count: String(count) }], rowCount: 1 })
     }
@@ -581,7 +702,7 @@ function createWorkflowMockPool() {
 
     if (q.includes('FROM projects p JOIN periods pe ON pe.id = p.period_id LEFT JOIN users a ON a.id = p.advisor_id') && q.includes('LIMIT')) {
       const rows = state.projects.map((p) => {
-        const pe = state.periods[0]
+        const pe = state.periods.find((item) => item.id === p.period_id) || state.periods[0]
         const a = state.users.find((u) => u.id === p.advisor_id)
         return {
           ...p,
@@ -611,9 +732,16 @@ function createWorkflowMockPool() {
       const project = state.projects.find((p) => p.id === String(params[0]))
       const stage = state.formStages.find((s) => s.stage_no === Number(params[1]))
       if (!project || !stage) return Promise.resolve({ rows: [], rowCount: 0 })
-      const ov = state.periodFormDeadlines.find(
-        (r) => r.period_id === project.period_id && r.stage_id === stage.id,
+      const periodOverrides = state.periodFormDeadlines.filter(
+        (r) => r.period_id === project.period_id,
       )
+      const ov = periodOverrides.find((r) => r.stage_id === stage.id)
+      if (periodOverrides.length > 0 && !ov) {
+        return Promise.resolve({ rows: [], rowCount: 0 })
+      }
+      if (periodOverrides.length === 0 && stage.stage_no > 5) {
+        return Promise.resolve({ rows: [], rowCount: 0 })
+      }
       return Promise.resolve({
         rows: [{
           id: stage.id,
@@ -992,6 +1120,7 @@ test('admin configures per-period form deadlines and student sees their period d
   const p2Detail = await jsonReq('GET', '/admin/periods/2/form-deadlines', undefined, '1')
   assert.equal(p2Detail.status, 200)
   assert.equal(p2Detail.body.data.stages[0].deadline, '2032-05-01T03:00:00.000Z')
+  assert.equal(p2Detail.body.data.stages[0].name, 'Form 1')
 
   // Student project belongs to Period 1 -> receives Period 1 Form 1 deadline (not Period 2)
   const studentStages = await jsonReq('GET', '/student/project/stages', undefined, '4')
@@ -1004,7 +1133,8 @@ test('admin configures per-period form deadlines and student sees their period d
 test('PDF upload validates %PDF header, enforces max 3 PDFs, versions replacement, and streams with auth', async () => {
   const untouched = (await fs.readdir(tempUploadDir)).length
   assert.equal((await uploadReq(1, '6', 'outside.pdf', Buffer.from('%PDF-test'))).status, 404)
-  assert.equal((await uploadReq(6, '4', 'invalid-stage.pdf', Buffer.from('%PDF-test'))).status, 400)
+  assert.equal((await uploadReq(21, '4', 'invalid-stage.pdf', Buffer.from('%PDF-test'))).status, 400)
+  assert.equal((await uploadReq(6, '4', 'missing-stage6.pdf', Buffer.from('%PDF-test'))).status, 404)
   assert.equal((await fs.readdir(tempUploadDir)).length, untouched)
   // Fake exe renamed to .pdf must be rejected and deleted from disk
   const fake = await uploadReq(1, '4', 'malware.pdf', Buffer.from('MZ\x90\x00fake-exe'))
@@ -1346,4 +1476,242 @@ test('peer review questionnaire supports rating + essay questions and hides raw 
   )
   assert.equal(studentReviewState.body.data.completion.my_complete, true)
   assert.equal(studentReviewState.body.data.completion.group_complete, true)
+})
+
+test('admin adds Form 6 with Group Report and Individual Report on one period without affecting other periods', async () => {
+  const validPdf = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n')
+
+  const docTypes = await jsonReq('GET', '/admin/document-types', undefined, '1')
+  assert.equal(docTypes.status, 200)
+  assert.ok(docTypes.body.data.some((d) => d.key === 'group_report'))
+  assert.ok(docTypes.body.data.some((d) => d.key === 'individual_report'))
+
+  // Add Form 6 ONLY to Period 2 (2026/2027) configured for Group Report & Individual Report
+  const createdForm6 = await jsonReq(
+    'POST',
+    '/admin/periods/2/forms',
+    {
+      stage_no: 6,
+      name: 'Form 6 — Final Reports',
+      deadline: '2032-08-01T10:00:00+07:00',
+      is_active: true,
+      late_penalty_percent: 5,
+      required_documents: ['group_report', 'individual_report'],
+    },
+    '1',
+  )
+  assert.equal(createdForm6.status, 201)
+  assert.equal(createdForm6.body.data.stage_no, 6)
+  assert.equal(createdForm6.body.data.name, 'Form 6 — Final Reports')
+  assert.deepEqual(createdForm6.body.data.required_documents, [
+    'group_report',
+    'individual_report',
+  ])
+
+  // Duplicate Form 6 in same period is rejected
+  assert.equal(
+    (
+      await jsonReq(
+        'POST',
+        '/admin/periods/2/forms',
+        { stage_no: 6, name: 'Duplicate Form 6' },
+        '1',
+      )
+    ).status,
+    409,
+  )
+
+  // Customize Form 5 title & required_documents ONLY on Period 2
+  const updatedP2Form5 = await jsonReq(
+    'PATCH',
+    '/admin/periods/2/forms/5',
+    {
+      name: 'Form 5 — Poster & Defense',
+      required_documents: ['poster'],
+    },
+    '1',
+  )
+  assert.equal(updatedP2Form5.status, 200)
+  assert.equal(updatedP2Form5.body.data.name, 'Form 5 — Poster & Defense')
+  assert.deepEqual(updatedP2Form5.body.data.required_documents, ['poster'])
+
+  // Verify Period 1 (2025/2026) is completely unaffected by Period 2 changes
+  const p1Forms = await jsonReq('GET', '/admin/periods/1/forms', undefined, '1')
+  assert.equal(p1Forms.status, 200)
+  assert.equal(p1Forms.body.data.stages.length, 5)
+  assert.equal(p1Forms.body.data.stages[4].name, 'Form 5')
+  assert.equal(p1Forms.body.data.stages[4].required_documents.length, 10)
+
+  const p1StudentStages = await jsonReq('GET', '/student/project/stages', undefined, '4')
+  assert.equal(p1StudentStages.status, 200)
+  assert.equal(p1StudentStages.body.data.stages.length, 5)
+
+  // Extending Form 6 on a Period 1 project fails 404 (Form 6 does not exist in Period 1)
+  assert.equal(
+    (
+      await jsonReq(
+        'POST',
+        '/admin/groups/10/stages/6/extension',
+        { new_deadline: '2033-01-01T00:00:00Z', reason: 'Not in period 1' },
+        '1',
+      )
+    ).status,
+    404,
+  )
+
+  // Verify Period 2 project sees 6 forms with custom Form 5 and Form 6 (Group + Individual Report)
+  const p2StudentStages = await jsonReq('GET', '/student/project/stages', undefined, '7')
+  assert.equal(p2StudentStages.status, 200)
+  assert.equal(p2StudentStages.body.data.stages.length, 6)
+  assert.equal(p2StudentStages.body.data.stages[4].name, 'Form 5 — Poster & Defense')
+  assert.deepEqual(p2StudentStages.body.data.stages[4].required_documents, ['poster'])
+  assert.equal(p2StudentStages.body.data.stages[5].name, 'Form 6 — Final Reports')
+  assert.deepEqual(p2StudentStages.body.data.stages[5].required_documents, [
+    'group_report',
+    'individual_report',
+  ])
+  assert.equal(p2StudentStages.body.data.stages[5].checklist.required_count, 3)
+
+  // Missing DOCX template for Form 6 returns clean 404
+  const tplRes = await fetch(`${baseUrl}/student/stages/6/template`, {
+    headers: { Authorization: `Bearer ${sign('7')}` },
+  })
+  assert.equal(tplRes.status, 404)
+
+  // Progress Period 2 project (id: 20, leader: '7', member: '8') through Forms 1..5
+  const activeQ = pool.state.questionnaires.find((q) => q.is_active)
+  const submitP2Reviews = async (stageNo) => {
+    for (const [reviewerId, reviewedUserId] of [
+      ['7', '8'],
+      ['8', '7'],
+    ]) {
+      const rev = await jsonReq(
+        'POST',
+        '/student/peer-review',
+        {
+          questionnaire_id: activeQ.id,
+          stage_no: stageNo,
+          reviewed_user_id: reviewedUserId,
+          scores: { contribution: 5 },
+          answers: { feedback: 'Great progress', communication: 'yes' },
+        },
+        reviewerId,
+      )
+      assert.equal(rev.status, 201)
+    }
+  }
+
+  for (let n = 1; n <= 5; n += 1) {
+    if (n === 5) {
+      // Period 2 Form 5 only requires 'poster'
+      assert.equal((await uploadReq(5, '7', 'poster.pdf', validPdf, { doc_type: 'poster' })).status, 201)
+    } else {
+      assert.equal((await uploadReq(n, '7', `p2-form-${n}.pdf`, validPdf)).status, 201)
+    }
+    assert.equal((await jsonReq('POST', `/student/stages/${n}/submit`, {}, '7')).status, 200)
+    const stageRow = pool.state.formStages.find((s) => s.stage_no === n)
+    const sub = pool.state.stageSubmissions.find(
+      (s) => s.project_id === '20' && s.stage_id === stageRow.id,
+    )
+    assert.equal((await jsonReq('POST', `/advisor/stages/${sub.id}/approve`, {}, '2')).status, 200)
+    await submitP2Reviews(n)
+  }
+
+  // Not yet published because Form 6 is the last active form in Period 2
+  const p2Project = pool.state.projects.find((p) => p.id === '20')
+  assert.equal(p2Project.is_published, false)
+
+  // Form 6: rejects unconfigured doc_type ('poster'), enforces Group Report + Individual Report per member
+  assert.equal(
+    (await uploadReq(6, '7', 'wrong.pdf', validPdf, { doc_type: 'poster' })).status,
+    400,
+  )
+  const groupUp = await uploadReq(6, '7', 'group-report.pdf', validPdf, {
+    doc_type: 'group_report',
+  })
+  assert.equal(groupUp.status, 201)
+  assert.equal(groupUp.body.data.member_id, null)
+
+  // Duplicate group_report without replace_document_id fails 409
+  assert.equal(
+    (await uploadReq(6, '7', 'group-report-dup.pdf', validPdf, { doc_type: 'group_report' })).status,
+    409,
+  )
+
+  // Cannot submit Form 6 before both members upload individual_report
+  const incompleteSubmit = await jsonReq('POST', '/student/stages/6/submit', {}, '7')
+  assert.equal(incompleteSubmit.status, 409)
+  assert.equal(incompleteSubmit.body.error.code, 'DOCUMENTS_INCOMPLETE')
+
+  const leaderInd = await uploadReq(6, '7', 'leader-ind.pdf', validPdf, {
+    doc_type: 'individual_report',
+  })
+  assert.equal(leaderInd.status, 201)
+  assert.equal(leaderInd.body.data.member_id, '201')
+
+  // Member cannot replace leader's individual_report
+  assert.equal(
+    (
+      await uploadReq(6, '8', 'hijack.pdf', validPdf, {
+        doc_type: 'individual_report',
+        replace_document_id: leaderInd.body.data.id,
+      })
+    ).status,
+    403,
+  )
+
+  // Member uploads own individual_report -> Form 6 checklist complete (3/3)
+  const memberInd = await uploadReq(6, '8', 'member-ind.pdf', validPdf, {
+    doc_type: 'individual_report',
+  })
+  assert.equal(memberInd.status, 201)
+  assert.equal(memberInd.body.data.member_id, '202')
+
+  const readyStages = await jsonReq('GET', '/student/project/stages', undefined, '7')
+  assert.equal(readyStages.body.data.stages[5].checklist.completed_count, 3)
+  assert.equal(readyStages.body.data.stages[5].checklist.complete, true)
+
+  // Leader submits Form 6, Advisor approves -> publishes Period 2 project
+  assert.equal((await jsonReq('POST', '/student/stages/6/submit', {}, '7')).status, 200)
+  const stage6Id = createdForm6.body.data.stage_id
+  const sub6 = pool.state.stageSubmissions.find(
+    (s) => s.project_id === '20' && s.stage_id === stage6Id,
+  )
+  assert.equal((await jsonReq('POST', `/advisor/stages/${sub6.id}/approve`, {}, '2')).status, 200)
+  assert.equal(p2Project.is_published, true)
+
+  // Form 6 now has submissions in Period 2 -> cannot delete (409 STAGE_IN_USE)
+  assert.equal(
+    (await jsonReq('DELETE', `/admin/periods/2/forms/${stage6Id}`, undefined, '1')).status,
+    409,
+  )
+
+  // Adding and deleting an unused Form 7 in Period 2 succeeds without touching Period 1
+  const createdForm7 = await jsonReq(
+    'POST',
+    '/admin/periods/2/forms',
+    { name: 'Form 7 — Optional Bonus', required_documents: [] },
+    '1',
+  )
+  assert.equal(createdForm7.status, 201)
+  assert.equal(createdForm7.body.data.stage_no, 7)
+  assert.equal(
+    (await jsonReq('GET', '/admin/periods/1/forms', undefined, '1')).body.data.stages.length,
+    5,
+  )
+  assert.equal(
+    (
+      await jsonReq(
+        'DELETE',
+        `/admin/periods/2/forms/${createdForm7.body.data.stage_id}`,
+        undefined,
+        '1',
+      )
+    ).status,
+    204,
+  )
+  assert.equal(
+    (await jsonReq('GET', '/admin/periods/2/forms', undefined, '1')).body.data.stages.length,
+    6,
+  )
 })

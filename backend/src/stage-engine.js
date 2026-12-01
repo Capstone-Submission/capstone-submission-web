@@ -2,6 +2,7 @@ import { HttpError } from './errors.js'
 import { audit, transaction } from './db.js'
 import { loadProjectAccess } from './permissions.js'
 import { loadPeerReviewGateStates } from './peer-review.js'
+import { resolveRequiredDocuments } from './document-checklist.js'
 
 /*
  * Stage engine: the single place for the rules of the 5 sequential forms.
@@ -153,6 +154,10 @@ export function computeStageStates({
       stage_no: stage.stage_no,
       name: stage.name,
       is_active: stage.is_active,
+      required_documents: resolveRequiredDocuments(
+        stage.stage_no,
+        stage.required_documents,
+      ),
       status,
       locked,
       locked_reason: lockedReason,
@@ -186,14 +191,27 @@ export function computeStageStates({
 export async function loadStageStates(db, projectId, now = new Date()) {
   // Sequential on purpose: `db` can be a single transaction client.
   const stages = await db.query(
-    `SELECT fs.id, fs.stage_no, fs.name,
+    `SELECT fs.id, fs.stage_no,
+      COALESCE(pfd.name, fs.name) AS name,
       CASE WHEN pfd.id IS NOT NULL THEN pfd.deadline ELSE fs.default_deadline END AS default_deadline,
       COALESCE(pfd.is_active, fs.is_active) AS is_active,
-      COALESCE(pfd.late_penalty_percent, fs.late_penalty_percent) AS late_penalty_percent
+      COALESCE(pfd.late_penalty_percent, fs.late_penalty_percent) AS late_penalty_percent,
+      pfd.required_documents
     FROM form_stages fs
     LEFT JOIN projects p ON p.id = $1
     LEFT JOIN period_form_deadlines pfd
       ON pfd.period_id = p.period_id AND pfd.stage_id = fs.id
+    WHERE (
+      (p.period_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM period_form_deadlines x WHERE x.period_id = p.period_id
+      ) AND pfd.id IS NOT NULL)
+      OR (
+        (p.period_id IS NULL OR NOT EXISTS (
+          SELECT 1 FROM period_form_deadlines x WHERE x.period_id = p.period_id
+        ))
+        AND fs.stage_no <= 5
+      )
+    )
     ORDER BY fs.stage_no`,
     [projectId],
   )
@@ -207,7 +225,13 @@ export async function loadStageStates(db, projectId, now = new Date()) {
     FROM deadline_extensions WHERE project_id = $1 ORDER BY created_at, id`,
     [projectId],
   )
-  const peerReviews = await loadPeerReviewGateStates(db, projectId)
+  const stageNos = stages.rows.map((row) => Number(row.stage_no))
+  const peerReviews = await loadPeerReviewGateStates(
+    db,
+    projectId,
+    undefined,
+    stageNos,
+  )
   return computeStageStates({
     stages: stages.rows,
     submissions: submissions.rows,
