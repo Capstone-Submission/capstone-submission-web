@@ -1,6 +1,7 @@
 import { HttpError } from './errors.js'
 import { audit, transaction } from './db.js'
 import { loadProjectAccess } from './permissions.js'
+import { loadPeerReviewGateStates } from './peer-review.js'
 
 /*
  * Stage engine: the single place for the rules of the 5 sequential forms.
@@ -8,6 +9,7 @@ import { loadProjectAccess } from './permissions.js'
  * Rules
  * - A form is unlocked only when the previous ACTIVE form is approved. Inactive forms
  *   (not announced yet) are skipped, so only the announced forms gate each other.
+ * - Every group member must review each submitted form before the next active form.
  * - Students may edit or re-upload a form until it is approved.
  * - Submitting after the effective deadline is allowed but marks the form late and
  *   stores a penalty (default 5%). The penalty is decided by the FIRST submission, so
@@ -94,11 +96,13 @@ export function computeStageStates({
   stages,
   submissions,
   extensions,
+  peerReviews = {},
   now = new Date(),
 }) {
   const ordered = [...stages].sort((a, b) => a.stage_no - b.stage_no)
   const current = toDate(now)
   let previousApproved = true
+  let previousActiveStageNo = null
 
   return ordered.map((stage) => {
     const submission = submissions.find(
@@ -110,6 +114,10 @@ export function computeStageStates({
       extensions.filter((item) => String(item.stage_id) === String(stage.id)),
     )
     const percent = Number(stage.late_penalty_percent ?? 5)
+    const peerReviewBefore =
+      previousActiveStageNo == null
+        ? null
+        : peerReviews[previousActiveStageNo]
 
     let locked = false
     let lockedReason = null
@@ -119,8 +127,18 @@ export function computeStageStates({
     } else if (!previousApproved) {
       locked = true
       lockedReason = 'PREVIOUS_FORM_NOT_APPROVED'
+    } else if (
+      peerReviewBefore?.required &&
+      !peerReviewBefore.complete &&
+      (status === STAGE_STATUS.NOT_STARTED || status === STAGE_STATUS.DRAFT)
+    ) {
+      locked = true
+      lockedReason = 'PEER_REVIEW_INCOMPLETE'
     }
-    if (stage.is_active) previousApproved = !locked && status === 'approved'
+    if (stage.is_active) {
+      previousApproved = !locked && status === 'approved'
+      previousActiveStageNo = stage.stage_no
+    }
 
     const waiting =
       status === 'not_started' ||
@@ -138,6 +156,9 @@ export function computeStageStates({
       status,
       locked,
       locked_reason: lockedReason,
+      peer_review_before: peerReviewBefore,
+      peer_review_after: peerReviews[stage.stage_no] || null,
+      has_submitted: hasSubmitted,
       deadline,
       deadline_source: source,
       late_penalty_percent: percent,
@@ -186,10 +207,12 @@ export async function loadStageStates(db, projectId, now = new Date()) {
     FROM deadline_extensions WHERE project_id = $1 ORDER BY created_at, id`,
     [projectId],
   )
+  const peerReviews = await loadPeerReviewGateStates(db, projectId)
   return computeStageStates({
     stages: stages.rows,
     submissions: submissions.rows,
     extensions: extensions.rows,
+    peerReviews: peerReviews.stages,
     now,
   })
 }
@@ -260,6 +283,21 @@ export async function transitionStage(
       throw new HttpError(409, 'STAGE_NOT_AVAILABLE', 'This form is not announced yet.')
     }
     if (state.locked) {
+      if (state.locked_reason === 'PEER_REVIEW_INCOMPLETE') {
+        throw new HttpError(
+          409,
+          'PEER_REVIEW_INCOMPLETE',
+          'Every group member must complete the peer review before proceeding to the next form.',
+          [
+            {
+              message: `${state.peer_review_before.completed_reviewers} of ${state.peer_review_before.total_reviewers} group members completed peer review.`,
+              completed_reviewers:
+                state.peer_review_before.completed_reviewers,
+              total_reviewers: state.peer_review_before.total_reviewers,
+            },
+          ],
+        )
+      }
       throw new HttpError(
         409,
         'STAGE_LOCKED',

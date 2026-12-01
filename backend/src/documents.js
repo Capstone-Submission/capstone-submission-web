@@ -200,6 +200,13 @@ export async function saveStagePdfUpload(
         )
       }
       if (stageState.locked) {
+        if (stageState.locked_reason === 'PEER_REVIEW_INCOMPLETE') {
+          throw new HttpError(
+            409,
+            'PEER_REVIEW_INCOMPLETE',
+            'Every group member must complete the peer review before proceeding to the next form.',
+          )
+        }
         throw new HttpError(
           409,
           'STAGE_LOCKED',

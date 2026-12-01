@@ -1,16 +1,16 @@
 export const stageTitles = {
   1: 'Proposal',
-  2: 'Progress & SRS',
-  3: 'Implementation',
-  4: 'Testing & Video',
-  5: 'Final Documents',
+  2: 'System Analysis',
+  3: 'Design',
+  4: 'Implementation',
+  5: 'Conclusion & Final Documents',
 }
 export const stageDescriptions = {
-  1: 'Lengkapi ringkasan proyek dan unggah proposal kelompok.',
-  2: 'Kumpulkan perkembangan proyek dan dokumen kebutuhan sistem.',
-  3: 'Unggah dokumentasi implementasi dan hasil pengembangan.',
-  4: 'Kumpulkan hasil pengujian dan tautan video demonstrasi.',
-  5: 'Lengkapi sepuluh jenis dokumen akhir, termasuk laporan individu setiap anggota.',
+  1: 'Problem formulation, problem analysis, pemilihan solusi dan skenario, serta development effort.',
+  2: 'Existing dan proposed system, deskripsi produk, analisis kebutuhan, diagram use case/activity/class, dan alternatif solusi.',
+  3: 'Software architecture, ERD/data design, interface design, serta hardware dan software interface.',
+  4: 'Implementasi, black-box testing, component cost analysis, dan manual/user guide.',
+  5: 'Conclusion dan future works, client feedback, serta video promosi. Checklist dokumen akhir tetap wajib dilengkapi.',
 }
 export const statusLabels = {
   not_started: 'Belum mulai',
@@ -47,7 +47,11 @@ export function fileSize(bytes) {
   )
 }
 export function lockedMessage(stage) {
-  return stage.locked_reason === 'NOT_ANNOUNCED'
-    ? 'Form belum diumumkan oleh Admin.'
-    : 'Form sebelumnya perlu disetujui Advisor terlebih dahulu.'
+  if (stage.locked_reason === 'NOT_ANNOUNCED') {
+    return 'Form belum diumumkan oleh Admin.'
+  }
+  if (stage.locked_reason === 'PEER_REVIEW_INCOMPLETE') {
+    return 'Semua anggota kelompok harus menyelesaikan peer review sebelum form ini terbuka.'
+  }
+  return 'Form sebelumnya perlu disetujui Advisor terlebih dahulu.'
 }

@@ -146,11 +146,14 @@ export async function seed(pool, password = 'CapstoneDemo123!') {
       },
       { identifier: 'DUMMY-STAFF-1', name: 'Demo Advisor Satu', role: 'staff' },
       { identifier: 'DUMMY-STAFF-2', name: 'Demo Advisor Dua', role: 'staff' },
-      ...Array.from({ length: 10 }, (_, i) => ({
+      ...Array.from({ length: 11 }, (_, i) => ({
         identifier: `DUMMY-STUDENT-${i + 1}`,
-        name: `Demo Mahasiswa ${i + 1}`,
+        name:
+          i === 10 ? 'Demo Peer Review Student' : `Demo Mahasiswa ${i + 1}`,
         role: 'student',
-        program: projectSamples[i]?.program || 'Informatika',
+        program:
+          projectSamples[i]?.program ||
+          (i === 10 ? 'Sistem Informasi' : 'Informatika'),
       })),
     ]
     for (const account of accounts) {
@@ -285,6 +288,18 @@ export async function seed(pool, password = 'CapstoneDemo123!') {
       }
       projects[sample.key] = result.rows[0].id
     }
+    await client.query(
+      `INSERT INTO project_members (project_id, user_id, study_program_id)
+      SELECT $1, $2, $3
+      WHERE NOT EXISTS (
+        SELECT 1 FROM project_members WHERE project_id = $1 AND user_id = $2
+      )`,
+      [
+        projects.review,
+        users['DUMMY-STUDENT-11'],
+        programs['Sistem Informasi'],
+      ],
+    )
     for (const [body, hidden] of [
       ['Komentar demo untuk mencoba moderasi proyek.', false],
       ['Komentar demo tersembunyi untuk pengujian visibilitas.', true],
@@ -300,43 +315,34 @@ export async function seed(pool, password = 'CapstoneDemo123!') {
 
     const dummyCriteria = [
       {
-        key: 'contribution',
-        label: 'Kontribusi teknis & penyelesaian tugas',
-        type: 'rating',
-        min_score: 1,
-        max_score: 5,
+        key: 'communication',
+        label:
+          'Do all of your capstone project members communicate actively and effectively in various capstone project professional contexts?',
+        type: 'yes_no',
+        yes_label: 'Yes',
+        no_label:
+          'No, the following student did not communicate actively and effectively in various professional contexts.',
         required: true,
       },
       {
-        key: 'collaboration',
-        label: 'Kerja sama tim & komunikasi',
-        type: 'rating',
-        min_score: 1,
-        max_score: 5,
+        key: 'professional_responsibility',
+        label:
+          'Do all of your capstone project members fulfil their duties in realizing the capstone project professionally, and responsibly, following legal and ethical principles?',
+        type: 'yes_no',
+        yes_label: 'Yes',
+        no_label:
+          'No, the following student did not fulfil their duties in realizing the capstone project professionally, and responsibly, following legal and ethical principles.',
         required: true,
       },
       {
-        key: 'reliability',
-        label: 'Ketepatan waktu & tanggung jawab',
-        type: 'rating',
-        min_score: 1,
-        max_score: 5,
+        key: 'role_effectiveness',
+        label:
+          'Do the capstone leader and/or capstone project members conduct capstone project activities effectively and efficiently according to their role?',
+        type: 'yes_no',
+        yes_label: 'Yes',
+        no_label:
+          'No, the following student did not fulfil their duties in conducting capstone project activities effectively and efficiently according to their role.',
         required: true,
-      },
-      {
-        key: 'initiative',
-        label: 'Inisiatif & pemecahan masalah',
-        type: 'rating',
-        min_score: 1,
-        max_score: 5,
-        required: true,
-      },
-      {
-        key: 'team_feedback',
-        label: 'Catatan & masukan kontribusi untuk rekan tim (Essay)',
-        type: 'essay',
-        required: false,
-        max_length: 1000,
       },
     ]
     await client.query(
@@ -344,8 +350,8 @@ export async function seed(pool, password = 'CapstoneDemo123!') {
       SELECT $1, $2, $3::jsonb, TRUE, $4
       WHERE NOT EXISTS (SELECT 1 FROM peer_review_questionnaires)`,
       [
-        'Evaluasi Rekan Tim Capstone (Dummy)',
-        'Kuesioner contoh untuk menilai kontribusi anggota kelompok. Admin dapat mengubah atau mengganti kriteria ini kapan saja.',
+        'Capstone Peer Review',
+        'Required peer review to be completed by every group member before proceeding to the next form.',
         JSON.stringify(dummyCriteria),
         users['DUMMY-ADMIN'],
       ],

@@ -1,6 +1,8 @@
 # Data Dummy Capstone
 
-Data contoh ini dipakai untuk mencoba katalog Public dan panel Super Admin di lingkungan development. Seed membuat 13 akun, delapan proyek, empat kategori, dua program studi, tiga periode akademik, lima tahap formulir, dan dua komentar untuk uji moderasi.
+Data contoh ini dipakai untuk mencoba katalog Public dan panel Super Admin di lingkungan development. Seed membuat 14 akun, delapan proyek, empat kategori, dua program studi, tiga periode akademik, lima tahap formulir, dan dua komentar untuk uji moderasi.
+
+Seed juga menyediakan kuesioner Peer Review Yes/No. Setiap mahasiswa menilai anggota lain; semua anggota harus menyelesaikan penilaian sebelum form berikutnya terbuka.
 
 ## Akun pengujian
 
@@ -10,6 +12,7 @@ Data contoh ini dipakai untuk mencoba katalog Public dan panel Super Admin di li
 | Staff       | `DUMMY-STAFF-1`                             | Demo Advisor Satu          |
 | Staff       | `DUMMY-STAFF-2`                             | Demo Advisor Dua           |
 | Mahasiswa   | `DUMMY-STUDENT-1` sampai `DUMMY-STUDENT-10` | Demo Mahasiswa 1 sampai 10 |
+| Mahasiswa   | `DUMMY-STUDENT-11`                          | Demo Peer Review Student  |
 
 Password awal semua akun adalah **`CapstoneDemo123!`**. Jika `DUMMY_PASSWORD` di `.env` diubah sebelum seed pertama, akun baru memakai nilai tersebut. Seed yang dijalankan ulang mempertahankan password akun yang sudah ada. Password di database disimpan sebagai bcrypt hash.
 
@@ -59,7 +62,7 @@ Seed bisa dijalankan ulang untuk menambah data contoh yang belum tersedia. Nilai
 
 Buka `http://localhost:5173/login`, kemudian masukkan akun demo dengan password awal. Setelah berhasil, Super Admin diarahkan ke `/admin/users`, Staff ke `/advisor`, dan Student ke `/student`. Access token hanya disimpan di memori browser; sesi dipulihkan menggunakan refresh cookie HttpOnly.
 
-Untuk mencoba upload mulai dari Form 1, gunakan `DUMMY-STUDENT-7`, ketua proyek Demo Security. Advisor kelompok ini adalah `DUMMY-STAFF-1`. `DUMMY-STUDENT-1` sampai `DUMMY-STUDENT-8` menjadi ketua delapan proyek sesuai urutan tabel di atas. `DUMMY-STUDENT-10` menjadi anggota tambahan Sensor Kualitas Udara Ruang; `DUMMY-STUDENT-9` belum ditempatkan pada kelompok pada seed baru.
+Untuk mencoba upload mulai dari Form 1, gunakan `DUMMY-STUDENT-7`, ketua proyek Demo Security. Advisor kelompok ini adalah `DUMMY-STAFF-1`. `DUMMY-STUDENT-1` sampai `DUMMY-STUDENT-8` menjadi ketua delapan proyek sesuai urutan tabel di atas. `DUMMY-STUDENT-10` menjadi anggota tambahan Sensor Kualitas Udara Ruang, sementara `DUMMY-STUDENT-11` menjadi anggota tambahan proyek Demo Review untuk mencoba peer review bersama `DUMMY-STUDENT-8`. `DUMMY-STUDENT-9` belum ditempatkan pada kelompok pada seed baru.
 
 Seed tidak mengunggah file PDF fisik. Dokumen pengujian harus diunggah melalui halaman form. Form 5 menampilkan sepuluh jenis dokumen, dengan Individual Report untuk setiap anggota. Data lama yang sudah ada tidak direset oleh seed.
 

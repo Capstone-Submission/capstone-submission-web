@@ -20,6 +20,7 @@ import RequireRole from './RequireRole.jsx'
 import StudentLayout from './workflow/StudentLayout.jsx'
 import StudentDashboard from './workflow/StudentDashboard.jsx'
 import StudentForm from './workflow/StudentForm.jsx'
+import StudentPeerReview from './workflow/StudentPeerReview.jsx'
 import StatementLetter from './workflow/StatementLetter.jsx'
 import AdvisorGroups from './workflow/AdvisorGroups.jsx'
 import AdvisorReview from './workflow/AdvisorReview.jsx'
@@ -41,6 +42,7 @@ const router = createBrowserRouter([
             children: [
               { index: true, Component: StudentDashboard },
               { path: 'forms/:stageNo', Component: StudentForm },
+              { path: 'peer-review/:stageNo', Component: StudentPeerReview },
               { path: 'statement-letter', Component: StatementLetter },
             ],
           },

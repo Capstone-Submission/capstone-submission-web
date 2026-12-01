@@ -67,6 +67,37 @@ async function makeProject({ advisorKey = 'DUMMY-STAFF-1' } = {}) {
   }
 }
 
+async function completePeerReview(fixture, stageNo) {
+  const questionnaire = (
+    await pool.query(
+      'SELECT id FROM peer_review_questionnaires WHERE is_active = TRUE ORDER BY id DESC LIMIT 1',
+    )
+  ).rows[0]
+  const answers = JSON.stringify({
+    communication: 'yes',
+    professional_responsibility: 'yes',
+    role_effectiveness: 'yes',
+  })
+  for (const [reviewer, reviewed] of [
+    [fixture.leader, fixture.member],
+    [fixture.member, fixture.leader],
+  ]) {
+    await pool.query(
+      `INSERT INTO peer_review_responses
+        (questionnaire_id, project_id, stage_no, reviewer_id, reviewed_user_id, answers)
+      VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+      [
+        questionnaire.id,
+        fixture.projectId,
+        stageNo,
+        reviewer.id,
+        reviewed.id,
+        answers,
+      ],
+    )
+  }
+}
+
 // Reset every form to: announced, no deadline, 5% penalty. Then apply overrides.
 async function configureStages({ deadlines = {}, inactive = [] } = {}) {
   await pool.query('DELETE FROM period_form_deadlines')
@@ -212,8 +243,18 @@ test('forms unlock in order and only the leader can submit', async () => {
   assert.equal(approved.status, 'approved')
 
   states = await loadStageStates(pool, fixture.projectId, NOW)
-  assert.equal(states[1].locked, false)
+  assert.equal(states[1].locked, true)
+  assert.equal(states[1].locked_reason, 'PEER_REVIEW_INCOMPLETE')
   assert.equal(states[2].locked, true)
+  await rejects(
+    act(fixture, 'leader', 2, 'submit'),
+    409,
+    'PEER_REVIEW_INCOMPLETE',
+  )
+
+  await completePeerReview(fixture, 1)
+  states = await loadStageStates(pool, fixture.projectId, NOW)
+  assert.equal(states[1].locked, false)
 })
 
 test('a super admin can review any project', async () => {
@@ -316,6 +357,7 @@ test('the project is published only when the last form is approved', async () =>
   for (let no = 1; no <= 5; no += 1) {
     await act(fixture, 'leader', no, 'submit')
     await act(fixture, 'advisor', no, 'approve')
+    await completePeerReview(fixture, no)
     const project = (
       await pool.query('SELECT status, is_published FROM projects WHERE id = $1', [fixture.projectId])
     ).rows[0]

@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
+import { fileURLToPath } from 'node:url'
 import { audit, transaction } from './db.js'
 import { HttpError } from './errors.js'
 import { loadProjectAccess, requireRole } from './permissions.js'
@@ -16,6 +17,23 @@ import {
 import { parse } from './validation.js'
 
 const stageNoSchema = z.coerce.number().int().min(1).max(5)
+const formTemplates = Object.freeze({
+  1: fileURLToPath(
+    new URL('../templates/form references/FORM 1.docx', import.meta.url),
+  ),
+  2: fileURLToPath(
+    new URL('../templates/form references/FORM 2.docx', import.meta.url),
+  ),
+  3: fileURLToPath(
+    new URL('../templates/form references/FORM 3.docx', import.meta.url),
+  ),
+  4: fileURLToPath(
+    new URL('../templates/form references/FORM 4.docx', import.meta.url),
+  ),
+  5: fileURLToPath(
+    new URL('../templates/form references/FORM 5.docx', import.meta.url),
+  ),
+})
 
 const draftSchema = z.strictObject({
   data: z.record(z.string(), z.unknown()).optional(),
@@ -102,6 +120,13 @@ export function studentRouter({ pool, config }) {
         change_requests: detail.change_requests,
         upload_limits: detail.upload_limits,
       },
+    })
+  })
+
+  router.get('/stages/:stageNo/template', (request, response, next) => {
+    const stageNo = parse(stageNoSchema, request.params.stageNo)
+    response.download(formTemplates[stageNo], `FORM ${stageNo}.docx`, (error) => {
+      if (error) next(error)
     })
   })
 
@@ -303,10 +328,12 @@ export function studentRouter({ pool, config }) {
   })
 
   router.get('/peer-review', async (request, response) => {
+    const stageNo = parse(stageNoSchema, request.query.stage_no)
     const membership = await resolveStudentProject(pool, request.user.id)
     const state = await loadStudentPeerReviewState(pool, {
       projectId: membership.projectId,
       studentId: request.user.id,
+      stageNo,
     })
     response.json({ data: state })
   })

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useOutletContext, useParams } from 'react-router-dom'
-import { apiRequest } from '../api.js'
+import { apiBlob, apiRequest } from '../api.js'
 import { Deadline, Feedback, StageActivity, Status } from './components.jsx'
 import {
   documentLabels,
@@ -20,6 +20,7 @@ function FormEditor({ project, workflow, stage, reload }) {
   const [error, setError] = useState(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [templateBusy, setTemplateBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const usedBytes = workflow.stages
     .flatMap((item) => item.documents)
@@ -75,6 +76,27 @@ function FormEditor({ project, workflow, stage, reload }) {
     }
   }
 
+  async function downloadTemplate() {
+    setTemplateBusy(true)
+    setError(null)
+    try {
+      const blob = await apiBlob(`/student/stages/${stage.stage_no}/template`)
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `FORM ${stage.stage_no}.docx`
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      setMessage(`Template Form ${stage.stage_no} berhasil diunduh.`)
+    } catch (failure) {
+      setError(failure)
+    } finally {
+      setTemplateBusy(false)
+    }
+  }
+
   return (
     <>
       <title>{`Form ${stage.stage_no} | President University`}</title>
@@ -99,6 +121,26 @@ function FormEditor({ project, workflow, stage, reload }) {
           <p>{lockedMessage(stage)}</p>
         </div>
       )}
+      <section className="wf-panel wf-template-panel">
+        <div className="wf-title-row">
+          <h2>Template Form {stage.stage_no}</h2>
+          <button
+            className="wf-button wf-primary"
+            type="button"
+            onClick={downloadTemplate}
+            disabled={templateBusy}
+          >
+            {templateBusy ? 'Mengunduh…' : 'Unduh template DOCX'}
+          </button>
+        </div>
+        <p>{stageDescriptions[stage.stage_no]}</p>
+        <p className="wf-muted">
+          Lengkapi template secara offline, simpan atau ekspor menjadi PDF, lalu
+          unggah pada bagian dokumen form di bawah.
+          {stage.stage_no === 5 &&
+            ' Pastikan seluruh jenis dokumen pada checklist Form 5 juga terpenuhi.'}
+        </p>
+      </section>
       <div className="wf-form-grid">
         <div className="wf-main-column">
           <section className="wf-panel">
