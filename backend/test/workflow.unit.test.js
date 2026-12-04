@@ -1156,7 +1156,7 @@ test('PDF upload validates %PDF header, enforces max 3 PDFs, versions replacemen
 
   // Replacing doc 1 archives previous version and increments version
   const firstDocId = pool.state.documents[0].id
-  const replaced = await uploadReq(1, '5', 'part-1-v2.pdf', validPdf, {
+  const replaced = await uploadReq(1, '4', 'part-1-v2.pdf', validPdf, {
     doc_type: 'form_1_doc_1',
     replace_document_id: firstDocId,
   })
@@ -1183,9 +1183,9 @@ test('PDF upload validates %PDF header, enforces max 3 PDFs, versions replacemen
   assert.deepEqual(downloadedBytes, validPdf)
 })
 
-test('student draft/submit, advisor review, admin extension, take-down, and change requests work end-to-end', async () => {
-  // Member can save draft, cannot submit
-  assert.equal((await jsonReq('PUT', '/student/stages/1', { data: { abstract: 'Ready' } }, '5')).status, 200)
+test('student leader/member access, advisor review, admin extension, take-down, and change requests work end-to-end', async () => {
+  // Members can view a form but cannot edit or submit the group form.
+  assert.equal((await jsonReq('PUT', '/student/stages/1', { data: { abstract: 'Ready' } }, '5')).status, 403)
   assert.equal((await jsonReq('POST', '/student/stages/1/submit', {}, '5')).status, 403)
   assert.equal(
     (
@@ -1273,6 +1273,7 @@ test('student draft/submit, advisor review, admin extension, take-down, and chan
       for (const type of types) assert.equal((await uploadReq(n, '4', `${type}.pdf`, validPdf, { doc_type: type })).status, 201)
       assert.equal((await uploadReq(n, '4', 'duplicate.pdf', validPdf, { doc_type: 'group_report' })).status, 409)
       assert.equal((await jsonReq('POST', `/student/stages/${n}/submit`, {}, '4')).body.error.code, 'DOCUMENTS_INCOMPLETE')
+      assert.equal((await uploadReq(n, '5', 'member-group.pdf', validPdf, { doc_type: 'group_report' })).status, 403)
       assert.equal((await uploadReq(n, '5', 'member-report.pdf', validPdf, { doc_type: 'individual_report' })).status, 201)
       const memberDoc = pool.state.documents.find((doc) => doc.member_id === '102')
       assert.equal(memberDoc.version, 1)
@@ -1622,6 +1623,8 @@ test('admin adds Form 6 with Group Report and Individual Report on one period wi
   assert.equal(p2Project.is_published, false)
 
   // Form 6: rejects unconfigured doc_type ('poster'), enforces Group Report + Individual Report per member
+  assert.equal((await jsonReq('PUT', '/student/stages/6', { data: { summary: 'Member edit' } }, '8')).status, 403)
+  assert.equal((await jsonReq('POST', '/student/stages/6/submit', {}, '8')).status, 403)
   assert.equal(
     (await uploadReq(6, '7', 'wrong.pdf', validPdf, { doc_type: 'poster' })).status,
     400,
@@ -1631,6 +1634,10 @@ test('admin adds Form 6 with Group Report and Individual Report on one period wi
   })
   assert.equal(groupUp.status, 201)
   assert.equal(groupUp.body.data.member_id, null)
+  assert.equal(
+    (await uploadReq(6, '8', 'member-group-report.pdf', validPdf, { doc_type: 'group_report' })).status,
+    403,
+  )
 
   // Duplicate group_report without replace_document_id fails 409
   assert.equal(

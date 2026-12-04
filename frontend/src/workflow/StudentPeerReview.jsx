@@ -29,7 +29,7 @@ function PeerReviewForm({ questionnaire, stageNo, teammate, response, onSaved })
           comments,
         },
       })
-      setMessage('Peer review tersimpan.')
+      setMessage('Peer review saved.')
       onSaved()
     } catch (failure) {
       setError(failure)
@@ -45,10 +45,10 @@ function PeerReviewForm({ questionnaire, stageNo, teammate, response, onSaved })
           <h2>{teammate.name}</h2>
           <p className="wf-muted">
             {teammate.student_staff_id}
-            {teammate.is_leader ? ' · Ketua kelompok' : ''}
+            {teammate.is_leader ? ' · Group leader' : ''}
           </p>
         </div>
-        <span className="wf-role">Anggota yang dinilai</span>
+        <span className="wf-role">Teammate being reviewed</span>
       </header>
       <Feedback error={error} message={message} />
       <form className="wf-form" onSubmit={submit}>
@@ -92,7 +92,7 @@ function PeerReviewForm({ questionnaire, stageNo, teammate, response, onSaved })
                 </div>
                 {answers[criterion.key] === 'no' && (
                   <label>
-                    Alasan (wajib, minimal 100 karakter)
+                    Reason (required, at least 100 characters)
                     <textarea
                       required
                       minLength={100}
@@ -108,14 +108,14 @@ function PeerReviewForm({ questionnaire, stageNo, teammate, response, onSaved })
                     />
                     <span className="wf-muted">
                       {(answers[`${criterion.key}_reason`] || '').trim().length}
-                      /100 karakter minimum
+                      /100 characters minimum
                     </span>
                   </label>
                 )}
               </>
             ) : criterion.type === 'essay' ? (
               <label>
-                Jawaban
+                Answer
                 <textarea
                   required={criterion.required !== false}
                   maxLength={criterion.max_length || 2000}
@@ -131,7 +131,7 @@ function PeerReviewForm({ questionnaire, stageNo, teammate, response, onSaved })
               </label>
             ) : (
               <label>
-                Skor
+                Score
                 <select
                   required={criterion.required !== false}
                   value={scores[criterion.key] ?? ''}
@@ -142,7 +142,7 @@ function PeerReviewForm({ questionnaire, stageNo, teammate, response, onSaved })
                     }))
                   }
                 >
-                  <option value="">Pilih skor</option>
+                  <option value="">Choose a score</option>
                   {Array.from(
                     {
                       length:
@@ -166,7 +166,7 @@ function PeerReviewForm({ questionnaire, stageNo, teammate, response, onSaved })
           </fieldset>
         ))}
         <label>
-          Catatan tambahan (opsional)
+          Additional comments (optional)
           <textarea
             rows={2}
             maxLength={2000}
@@ -176,7 +176,7 @@ function PeerReviewForm({ questionnaire, stageNo, teammate, response, onSaved })
         </label>
         <div className="wf-actions">
           <button className="wf-button wf-primary" disabled={busy}>
-            {busy ? 'Menyimpan…' : response ? 'Perbarui peer review' : 'Simpan peer review'}
+            {busy ? 'Saving…' : response ? 'Update peer review' : 'Save peer review'}
           </button>
         </div>
       </form>
@@ -199,33 +199,33 @@ export default function StudentPeerReview() {
     <>
       <title>Peer Review | President University</title>
       <Link className="wf-back" to="/student">
-        Kembali ke dashboard
+        Back to dashboard
       </Link>
       <header className="wf-heading">
         <p className="wf-eyebrow">Capstone submission · Peer review</p>
-        <h1>Peer review setelah Form {stageNumber}</h1>
+        <h1>Peer review after Form {stageNumber}</h1>
         <p>
           {stageNumber < 5
-            ? 'Nilai setiap anggota lain secara terpisah. Semua anggota kelompok harus menyelesaikan peer review sebelum form berikutnya terbuka.'
-            : 'Nilai setiap anggota lain secara terpisah untuk melengkapi penilaian akhir kelompok.'}
+            ? 'Rate each teammate separately. Every team member must complete peer review before the next form opens.'
+            : 'Rate each teammate separately to complete the team\'s final review.'}
         </p>
       </header>
       <Feedback
         error={resource.error}
-        message={resource.loading ? 'Memuat peer review…' : ''}
+        message={resource.loading ? 'Loading peer review…' : ''}
         retry={resource.reload}
       />
       {state && !state.stage.available && (
         <div className="wf-feedback">
           <p>
-            Kirim Form {stageNumber} terlebih dahulu. Peer review baru tersedia
-            setelah form dikirim.
+            Submit Form {stageNumber} first. Peer review becomes available after
+            the form is submitted.
           </p>
         </div>
       )}
       {state?.stage.available && !state.questionnaire && (
         <div className="wf-feedback is-error">
-          <p>Belum ada kuesioner peer review aktif. Hubungi Admin.</p>
+          <p>No active peer review questionnaire is available. Contact an Admin.</p>
         </div>
       )}
       {state?.stage.available && state.questionnaire && (
@@ -236,10 +236,10 @@ export default function StudentPeerReview() {
               <p>{state.questionnaire.description}</p>
             )}
             <p className="wf-muted">
-              Peer review Anda: {completion.completed_reviews}/
-              {completion.required_reviews} anggota lain selesai. Progres
-              kelompok: {completion.completed_reviewers}/
-              {completion.total_reviewers} anggota selesai.
+              Your peer review: {completion.completed_reviews}/
+              {completion.required_reviews} teammates complete. Team progress:
+              {completion.completed_reviewers}/{completion.total_reviewers}{' '}
+              members complete.
             </p>
           </section>
           {members.length ? (
@@ -258,9 +258,9 @@ export default function StudentPeerReview() {
             ))
           ) : (
             <section className="wf-panel">
-              <h2>Tidak ada anggota lain untuk dinilai</h2>
+              <h2>No teammates to review</h2>
               <p className="wf-muted">
-                Kelompok satu orang tidak memerlukan peer review.
+                A one-person team does not need peer review.
               </p>
             </section>
           )}

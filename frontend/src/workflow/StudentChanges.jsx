@@ -32,19 +32,18 @@ export default function StudentChanges({ project, requests, onDone }) {
   }
   return (
     <section className="wf-panel">
-      <h2>Perubahan setelah persetujuan</h2>
+      <h2>Changes after approval</h2>
       <Feedback error={error} />
       {pending ? (
-        <p>Permintaan perubahan sedang menunggu keputusan Advisor.</p>
+        <p>Your change request is waiting for an Advisor decision.</p>
       ) : project.my_membership.is_leader &&
         (project.is_published || project.status === 'approved') ? (
         <form className="wf-form" onSubmit={submit}>
           <p>
-            Ajukan alasan perubahan agar Advisor dapat membuka kembali form
-            terakhir.
+            Explain the change so the Advisor can reopen the latest form.
           </p>
           <label>
-            Alasan perubahan
+            Reason for change
             <textarea
               required
               maxLength={2000}
@@ -55,7 +54,7 @@ export default function StudentChanges({ project, requests, onDone }) {
             />
           </label>
           <button type="submit" disabled={busy || !reason.trim()}>
-            {busy ? 'Mengirim…' : 'Ajukan perubahan'}
+            {busy ? 'Submitting…' : 'Submit change request'}
           </button>
         </form>
       ) : null}
@@ -64,14 +63,14 @@ export default function StudentChanges({ project, requests, onDone }) {
           <strong>
             {
               {
-                pending: 'Menunggu keputusan',
-                approved: 'Disetujui',
-                rejected: 'Ditolak',
+                pending: 'Awaiting decision',
+                approved: 'Approved',
+                rejected: 'Rejected',
               }[request.status]
             }
           </strong>
           <p>{request.reason}</p>
-          {request.review_note && <p>Catatan Advisor: {request.review_note}</p>}
+          {request.review_note && <p>Advisor note: {request.review_note}</p>}
         </article>
       ))}
     </section>

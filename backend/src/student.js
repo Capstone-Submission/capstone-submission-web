@@ -116,7 +116,14 @@ export function studentRouter({ pool, config }) {
           member_id: membership.memberId,
           is_leader: membership.isLeader,
         },
-        stages: detail.stages,
+        // Group forms are owned by the leader. Members receive the complete
+        // form/checklist view, but the server advertises the same read-only
+        // boundary enforced by the write routes below.
+        stages: detail.stages.map((stage) => ({
+          ...stage,
+          can_edit: membership.isLeader && stage.can_edit,
+          can_submit: membership.isLeader && stage.can_submit,
+        })),
         change_requests: detail.change_requests,
         upload_limits: detail.upload_limits,
       },
@@ -142,6 +149,14 @@ export function studentRouter({ pool, config }) {
     const stageNo = parse(stageNoSchema, request.params.stageNo)
     const input = parse(draftSchema, request.body || {})
     const membership = await resolveStudentProject(pool, request.user.id)
+
+    if (!membership.isLeader) {
+      throw new HttpError(
+        403,
+        'FORBIDDEN',
+        'Only the group leader can edit a group form.',
+      )
+    }
 
     await transitionStage(pool, {
       projectId: membership.projectId,

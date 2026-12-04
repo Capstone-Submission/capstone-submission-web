@@ -229,6 +229,30 @@ export async function saveStagePdfUpload(
       const typedRequiredDocs = requiredDocs.filter(
         (type) => !isGenericFormDocType(type),
       )
+      const isStudentMember = actor.role === 'student' && Boolean(membership)
+      const isIndividualReport = docType === 'individual_report'
+
+      // A member may contribute only their own individual report. All group
+      // forms and group-level checklist documents belong to the leader.
+      if (isStudentMember && !membership.is_leader && !isIndividualReport) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'Only the group leader can upload group form documents. Members may upload only their own Individual Report.',
+        )
+      }
+
+      if (
+        isStudentMember &&
+        isIndividualReport &&
+        !requiredDocs.includes('individual_report')
+      ) {
+        throw new HttpError(
+          400,
+          'INVALID_DOCUMENT_TYPE',
+          `Individual Reports are not configured for Form ${stageNo}.`,
+        )
+      }
       const allowsGenericPdf =
         requiredDocs.length === 0 ||
         requiredDocs.some((type) => isGenericFormDocType(type))

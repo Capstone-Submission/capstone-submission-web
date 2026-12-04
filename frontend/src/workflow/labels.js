@@ -4,22 +4,24 @@ export const stageTitles = {
   3: 'Design',
   4: 'Implementation',
   5: 'Conclusion & Final Documents',
+  6: 'Group Report & Individual Reports',
 }
 export const stageDescriptions = {
-  1: 'Problem formulation, problem analysis, pemilihan solusi dan skenario, serta development effort.',
-  2: 'Existing dan proposed system, deskripsi produk, analisis kebutuhan, diagram use case/activity/class, dan alternatif solusi.',
-  3: 'Software architecture, ERD/data design, interface design, serta hardware dan software interface.',
-  4: 'Implementasi, black-box testing, component cost analysis, dan manual/user guide.',
-  5: 'Conclusion dan future works, client feedback, serta video promosi. Checklist dokumen akhir tetap wajib dilengkapi.',
+  1: 'Problem formulation, problem analysis, solution selection, scenarios, and development effort.',
+  2: 'Existing and proposed systems, product description, requirements analysis, use case/activity/class diagrams, and alternative solutions.',
+  3: 'Software architecture, ERD and data design, interface design, and hardware and software interfaces.',
+  4: 'Implementation, black-box testing, component cost analysis, and the manual or user guide.',
+  5: 'Conclusion and future work, client feedback, and promotional video. The final document checklist is required.',
+  6: 'Submit the configured Group Report and an Individual Report from every team member.',
 }
 export const statusLabels = {
-  not_started: 'Belum mulai',
+  not_started: 'Not started',
   draft: 'Draft',
-  submitted: 'Menunggu review',
-  revision_needed: 'Perlu revisi',
-  resubmitted: 'Diajukan ulang',
-  approved: 'Disetujui',
-  published: 'Terbit',
+  submitted: 'Awaiting review',
+  revision_needed: 'Revision needed',
+  resubmitted: 'Resubmitted',
+  approved: 'Approved',
+  published: 'Published',
 }
 export function advisorGroupStatus(group) {
   const activeStage = group.stages.find(
@@ -41,17 +43,17 @@ export const documentLabels = {
 }
 export function fileSize(bytes) {
   return (
-    new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 }).format(
+    new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(
       Number(bytes || 0) / 1024 / 1024,
     ) + ' MB'
   )
 }
 export function lockedMessage(stage) {
   if (stage.locked_reason === 'NOT_ANNOUNCED') {
-    return 'Form belum diumumkan oleh Admin.'
+    return 'This form has not been announced by an Admin.'
   }
   if (stage.locked_reason === 'PEER_REVIEW_INCOMPLETE') {
-    return 'Semua anggota kelompok harus menyelesaikan peer review sebelum form ini terbuka.'
+    return 'Every team member must complete peer review before this form opens.'
   }
-  return 'Form sebelumnya perlu disetujui Advisor terlebih dahulu.'
+  return 'The previous form must be approved by the Advisor first.'
 }
