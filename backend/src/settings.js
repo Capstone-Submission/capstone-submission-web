@@ -4,23 +4,23 @@ import { transaction, audit } from './db.js'
 import { HttpError } from './errors.js'
 import { parse, requireRow } from './validation.js'
 
-const documentTypes = z.enum([
-  'individual_report',
-  'group_report',
-  'defense_clearance',
-  'turnitin_result',
-  'validated_consultation_sheet',
-  'chatgpt_zero_result',
-  'ppt_defense',
-  'poster',
-  'installation_guide',
-  'user_guide_manual',
-])
+const docKeySchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .regex(
+    /^[a-z0-9_]+$/,
+    'Use lowercase letters, numbers, and underscores only.',
+  )
+
+const extensionEnum = z.enum(['pdf', 'jpg', 'png', 'pptx'])
 
 const fileLimit = z.strictObject({
+  label: z.string().trim().min(1).max(120).optional(),
   max_mb: z.number().int().positive().max(10240),
   extensions: z
-    .array(z.enum(['pdf', 'jpg', 'png', 'pptx']))
+    .array(extensionEnum)
     .min(1)
     .max(4)
     .refine(
@@ -29,12 +29,45 @@ const fileLimit = z.strictObject({
     ),
 })
 
+const createLimitSchema = z.strictObject({
+  key: docKeySchema.optional(),
+  label: z.string().trim().min(1).max(120),
+  max_mb: z.coerce.number().int().positive().max(10240),
+  extensions: z
+    .array(extensionEnum)
+    .min(1)
+    .max(4)
+    .refine(
+      (values) => new Set(values).size === values.length,
+      'Extensions must be unique.',
+    ),
+})
+
+const updateLimitSchema = z
+  .strictObject({
+    label: z.string().trim().min(1).max(120).optional(),
+    max_mb: z.coerce.number().int().positive().max(10240).optional(),
+    extensions: z
+      .array(extensionEnum)
+      .min(1)
+      .max(4)
+      .refine(
+        (values) => new Set(values).size === values.length,
+        'Extensions must be unique.',
+      )
+      .optional(),
+  })
+  .refine(
+    (data) => Object.keys(data).length > 0,
+    'Provide at least one field to update.',
+  )
+
 const settingsPatch = z
   .strictObject({
     total_project_mb: z.number().int().positive().max(10240).optional(),
     max_pdfs_per_form: z.number().int().min(1).max(20).optional(),
     document_limits: z
-      .partialRecord(documentTypes, fileLimit)
+      .record(docKeySchema, fileLimit)
       .refine(
         (value) => Object.keys(value).length > 0,
         'Provide a document limit.',
@@ -50,6 +83,28 @@ function normalizeSettings(value) {
   return {
     max_pdfs_per_form: 3,
     ...value,
+  }
+}
+
+function slugifyDocKey(label) {
+  return label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 100)
+}
+
+function ensureLimitsWithinTotal(after) {
+  if (
+    Object.values(after.document_limits || {}).some(
+      (limit) => limit.max_mb > after.total_project_mb,
+    )
+  ) {
+    throw new HttpError(
+      400,
+      'VALIDATION_ERROR',
+      'A document limit must not exceed the total project limit.',
+    )
   }
 }
 
@@ -86,17 +141,7 @@ export function settingsRouter(pool) {
           ...patch.document_limits,
         },
       }
-      if (
-        Object.values(after.document_limits).some(
-          (limit) => limit.max_mb > after.total_project_mb,
-        )
-      ) {
-        throw new HttpError(
-          400,
-          'VALIDATION_ERROR',
-          'A document limit must not exceed the total project limit.',
-        )
-      }
+      ensureLimitsWithinTotal(after)
       const { rows } = await client.query(
         'UPDATE system_settings SET value = $1, updated_at = NOW() WHERE id = 1 RETURNING updated_at',
         [JSON.stringify(after)],
@@ -112,6 +157,182 @@ export function settingsRouter(pool) {
     })
     response.json({ data: result })
   })
+
+  router.post('/settings/document-limits', async (request, response) => {
+    const input = parse(createLimitSchema, request.body)
+    const key = input.key || slugifyDocKey(input.label)
+    if (!key || key === 'form_pdf') {
+      throw new HttpError(
+        400,
+        'VALIDATION_ERROR',
+        'Provide a valid unique document type key.',
+      )
+    }
+
+    const result = await transaction(pool, async (client) => {
+      const before = normalizeSettings(
+        requireRow(
+          await client.query(
+            'SELECT value FROM system_settings WHERE id = 1 FOR UPDATE',
+          ),
+        ).value,
+      )
+      if (Object.hasOwn(before.document_limits || {}, key)) {
+        throw new HttpError(
+          409,
+          'DUPLICATE_DOCUMENT_TYPE',
+          `Document limit "${key}" already exists.`,
+        )
+      }
+
+      const entry = {
+        label: input.label,
+        max_mb: input.max_mb,
+        extensions: input.extensions,
+      }
+      const after = {
+        ...before,
+        document_limits: {
+          ...before.document_limits,
+          [key]: entry,
+        },
+      }
+      ensureLimitsWithinTotal(after)
+
+      const { rows } = await client.query(
+        'UPDATE system_settings SET value = $1, updated_at = NOW() WHERE id = 1 RETURNING updated_at',
+        [JSON.stringify(after)],
+      )
+      await audit(
+        client,
+        request.user.id,
+        'settings.document_limit_created',
+        'system_settings/1',
+        { key, entry },
+      )
+      return { ...after, updated_at: rows[0].updated_at }
+    })
+
+    response.status(201).json({ data: result, key })
+  })
+
+  const updateOneLimit = async (request, response) => {
+    const key = parse(docKeySchema, request.params.type)
+    const input = parse(updateLimitSchema, request.body)
+
+    const result = await transaction(pool, async (client) => {
+      const before = normalizeSettings(
+        requireRow(
+          await client.query(
+            'SELECT value FROM system_settings WHERE id = 1 FOR UPDATE',
+          ),
+        ).value,
+      )
+      const current = before.document_limits?.[key]
+      if (!current) {
+        throw new HttpError(
+          404,
+          'NOT_FOUND',
+          'The document limit was not found.',
+        )
+      }
+
+      const nextEntry = {
+        ...current,
+        ...(input.label !== undefined ? { label: input.label } : {}),
+        ...(input.max_mb !== undefined ? { max_mb: input.max_mb } : {}),
+        ...(input.extensions !== undefined
+          ? { extensions: input.extensions }
+          : {}),
+      }
+      const after = {
+        ...before,
+        document_limits: {
+          ...before.document_limits,
+          [key]: nextEntry,
+        },
+      }
+      ensureLimitsWithinTotal(after)
+
+      const { rows } = await client.query(
+        'UPDATE system_settings SET value = $1, updated_at = NOW() WHERE id = 1 RETURNING updated_at',
+        [JSON.stringify(after)],
+      )
+      await audit(
+        client,
+        request.user.id,
+        'settings.document_limit_updated',
+        'system_settings/1',
+        { key, before: current, after: nextEntry },
+      )
+      return { ...after, updated_at: rows[0].updated_at }
+    })
+
+    response.json({ data: result })
+  }
+  router.patch('/settings/document-limits/:type', updateOneLimit)
+  router.put('/settings/document-limits/:type', updateOneLimit)
+
+  router.delete(
+    '/settings/document-limits/:type',
+    async (request, response) => {
+      const key = parse(docKeySchema, request.params.type)
+
+      const result = await transaction(pool, async (client) => {
+        const before = normalizeSettings(
+          requireRow(
+            await client.query(
+              'SELECT value FROM system_settings WHERE id = 1 FOR UPDATE',
+            ),
+          ).value,
+        )
+        const removed = before.document_limits?.[key]
+        if (!removed) {
+          throw new HttpError(
+            404,
+            'NOT_FOUND',
+            'The document limit was not found.',
+          )
+        }
+
+        const inForms = await client.query(
+          `SELECT 1 FROM period_form_deadlines
+          WHERE required_documents ? $1
+          LIMIT 1`,
+          [key],
+        )
+        if (inForms.rowCount) {
+          throw new HttpError(
+            409,
+            'DOCUMENT_TYPE_IN_USE',
+            'This document type is required by a period form configuration. Remove it from the form checklist first.',
+          )
+        }
+
+        const remaining = { ...before.document_limits }
+        delete remaining[key]
+        const after = {
+          ...before,
+          document_limits: remaining,
+        }
+
+        const { rows } = await client.query(
+          'UPDATE system_settings SET value = $1, updated_at = NOW() WHERE id = 1 RETURNING updated_at',
+          [JSON.stringify(after)],
+        )
+        await audit(
+          client,
+          request.user.id,
+          'settings.document_limit_deleted',
+          'system_settings/1',
+          { key, removed },
+        )
+        return { ...after, updated_at: rows[0].updated_at }
+      })
+
+      response.json({ data: result })
+    },
+  )
 
   return router
 }

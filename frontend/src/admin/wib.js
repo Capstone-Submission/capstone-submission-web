@@ -1,4 +1,5 @@
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
 
 export function formatWibDate(isoValue) {
   if (!isoValue) return 'Belum ditentukan'
@@ -19,4 +20,12 @@ export function isoToWibInput(isoValue) {
 export function wibInputToIso(inputValue) {
   if (!inputValue) return null
   return new Date(`${inputValue}:00+07:00`).toISOString()
+}
+
+export function addDaysWibInput(inputValue, days = 7) {
+  if (!inputValue) return ''
+  const target = new Date(
+    new Date(`${inputValue}:00+07:00`).getTime() + days * DAY_MS,
+  )
+  return isoToWibInput(target.toISOString())
 }

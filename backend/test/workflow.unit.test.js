@@ -40,6 +40,7 @@ function createWorkflowMockPool() {
         thumbnail_url: null,
         youtube_url: null,
         form4_video_url: null,
+        github_url: null,
         created_at: new Date().toISOString(),
       },
       {
@@ -54,6 +55,7 @@ function createWorkflowMockPool() {
         thumbnail_url: null,
         youtube_url: null,
         form4_video_url: null,
+        github_url: null,
         created_at: new Date().toISOString(),
       },
     ],
@@ -64,11 +66,11 @@ function createWorkflowMockPool() {
       { id: '202', project_id: '20', user_id: '8', study_program_id: '1', is_leader: false },
     ],
     formStages: [
-      { id: '1', stage_no: 1, name: 'Form 1', default_deadline: '2030-01-10T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
-      { id: '2', stage_no: 2, name: 'Form 2', default_deadline: '2020-01-10T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
-      { id: '3', stage_no: 3, name: 'Form 3', default_deadline: '2030-02-10T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
-      { id: '4', stage_no: 4, name: 'Form 4', default_deadline: '2030-03-10T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
-      { id: '5', stage_no: 5, name: 'Form 5', default_deadline: '2030-04-10T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
+      { id: '1', stage_no: 1, name: 'Form 1', default_deadline: '2030-01-10T00:00:00.000Z', hard_deadline: '2030-01-17T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
+      { id: '2', stage_no: 2, name: 'Form 2', default_deadline: '2020-01-10T00:00:00.000Z', hard_deadline: '2020-01-17T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
+      { id: '3', stage_no: 3, name: 'Form 3', default_deadline: '2030-02-10T00:00:00.000Z', hard_deadline: '2030-02-17T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
+      { id: '4', stage_no: 4, name: 'Form 4', default_deadline: '2030-03-10T00:00:00.000Z', hard_deadline: '2030-03-17T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
+      { id: '5', stage_no: 5, name: 'Form 5', default_deadline: '2030-04-10T00:00:00.000Z', hard_deadline: '2030-04-17T00:00:00.000Z', is_active: true, late_penalty_percent: '5.00' },
     ],
     periodFormDeadlines: [],
     stageSubmissions: [],
@@ -135,6 +137,7 @@ function createWorkflowMockPool() {
                   stage_no: stage.stage_no,
                   name: ov.name || stage.name,
                   default_deadline: ov.deadline,
+                  hard_deadline: ov.hard_deadline ?? null,
                   is_active: ov.is_active,
                   late_penalty_percent: ov.late_penalty_percent,
                   required_documents: ov.required_documents ?? null,
@@ -150,6 +153,7 @@ function createWorkflowMockPool() {
                 stage_no: stage.stage_no,
                 name: stage.name,
                 default_deadline: stage.default_deadline,
+                hard_deadline: stage.hard_deadline ?? null,
                 is_active: stage.is_active,
                 late_penalty_percent: stage.late_penalty_percent,
                 required_documents: null,
@@ -171,6 +175,7 @@ function createWorkflowMockPool() {
                   stage_no: stage.stage_no,
                   name: ov.name || stage.name,
                   deadline: ov.deadline,
+                  hard_deadline: ov.hard_deadline ?? null,
                   is_active: ov.is_active,
                   late_penalty_percent: ov.late_penalty_percent,
                   required_documents: ov.required_documents ?? null,
@@ -187,6 +192,7 @@ function createWorkflowMockPool() {
                 stage_no: stage.stage_no,
                 name: stage.name,
                 deadline: stage.default_deadline,
+                hard_deadline: stage.hard_deadline ?? null,
                 is_active: stage.is_active,
                 late_penalty_percent: stage.late_penalty_percent,
                 required_documents: null,
@@ -200,14 +206,14 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: [{ count: String(count) }], rowCount: 1 })
     }
 
-    if (q.startsWith('SELECT id, stage_no, name, default_deadline, is_active, late_penalty_percent FROM form_stages WHERE stage_no <= 5')) {
+    if (q.includes('FROM form_stages WHERE stage_no <= 5')) {
       const rows = [...state.formStages]
         .filter((s) => s.stage_no <= 5)
         .sort((a, b) => a.stage_no - b.stage_no)
       return Promise.resolve({ rows, rowCount: rows.length })
     }
 
-    if (q.startsWith('SELECT id, stage_no, name, default_deadline, is_active, late_penalty_percent FROM form_stages WHERE stage_no = $1')) {
+    if (q.includes('FROM form_stages WHERE stage_no = $1')) {
       const st = state.formStages.find((s) => s.stage_no === Number(params[0]))
       return Promise.resolve({ rows: st ? [{ ...st }] : [], rowCount: st ? 1 : 0 })
     }
@@ -220,6 +226,7 @@ function createWorkflowMockPool() {
         stage_no: Number(params[0]),
         name: params[1],
         default_deadline: null,
+        hard_deadline: null,
         is_active: false,
         late_penalty_percent: '5.00',
       }
@@ -236,7 +243,19 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: [...state.periods].reverse(), rowCount: state.periods.length })
     }
 
-    if (q === 'SELECT period_id, stage_id, name, deadline, is_active, late_penalty_percent, required_documents FROM period_form_deadlines') {
+    if (q.includes('FROM period_form_deadlines WHERE required_documents ? $1')) {
+      const found = state.periodFormDeadlines.some(
+        (r) =>
+          Array.isArray(r.required_documents) &&
+          r.required_documents.includes(String(params[0])),
+      )
+      return Promise.resolve({
+        rows: found ? [{ '?column?': 1 }] : [],
+        rowCount: found ? 1 : 0,
+      })
+    }
+
+    if (q.startsWith('SELECT period_id, stage_id, name, deadline,')) {
       return Promise.resolve({ rows: state.periodFormDeadlines, rowCount: state.periodFormDeadlines.length })
     }
 
@@ -246,12 +265,12 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows, rowCount: rows.length })
     }
 
-    if (q.startsWith('SELECT stage_id, name, deadline, is_active, late_penalty_percent, required_documents FROM period_form_deadlines WHERE period_id = $1 FOR UPDATE')) {
+    if (q.startsWith('SELECT stage_id, name, deadline,') && q.includes('FROM period_form_deadlines WHERE period_id = $1 FOR UPDATE')) {
       const rows = state.periodFormDeadlines.filter((r) => r.period_id === String(params[0]))
       return Promise.resolve({ rows, rowCount: rows.length })
     }
 
-    if (q.startsWith('SELECT name, deadline, is_active, late_penalty_percent, required_documents FROM period_form_deadlines WHERE period_id = $1 AND stage_id = $2')) {
+    if (q.startsWith('SELECT name, deadline,') && q.includes('FROM period_form_deadlines WHERE period_id = $1 AND stage_id = $2')) {
       const row = state.periodFormDeadlines.find(
         (r) => r.period_id === String(params[0]) && r.stage_id === String(params[1]),
       )
@@ -285,7 +304,7 @@ function createWorkflowMockPool() {
     }
 
     if (q.startsWith('INSERT INTO period_form_deadlines')) {
-      const [periodId, stageId, name, deadline, isActive, penalty, reqDocsJson] = params
+      const [periodId, stageId, name, deadline, hardDeadline, isActive, penalty, reqDocsJson] = params
       const reqDocs = typeof reqDocsJson === 'string' ? JSON.parse(reqDocsJson) : reqDocsJson
       const existing = state.periodFormDeadlines.find(
         (r) => r.period_id === String(periodId) && r.stage_id === String(stageId),
@@ -294,6 +313,7 @@ function createWorkflowMockPool() {
         if (!q.includes('DO NOTHING')) {
           existing.name = name
           existing.deadline = deadline
+          existing.hard_deadline = hardDeadline
           existing.is_active = isActive
           existing.late_penalty_percent = String(penalty)
           existing.required_documents = reqDocs
@@ -306,6 +326,7 @@ function createWorkflowMockPool() {
         stage_id: String(stageId),
         name,
         deadline,
+        hard_deadline: hardDeadline,
         is_active: isActive,
         late_penalty_percent: String(penalty),
         required_documents: reqDocs,
@@ -314,14 +335,14 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: [{ ...row }], rowCount: 1 })
     }
 
-    if (q.startsWith('SELECT id, stage_no, name, default_deadline, is_active, late_penalty_percent FROM form_stages ORDER BY stage_no')) {
+    if (q.includes('FROM form_stages ORDER BY stage_no')) {
       return Promise.resolve({
         rows: [...state.formStages].sort((a, b) => a.stage_no - b.stage_no),
         rowCount: state.formStages.length,
       })
     }
 
-    if (q.startsWith('SELECT id, stage_no, name, default_deadline, is_active, late_penalty_percent FROM form_stages WHERE id = $1')) {
+    if (q.includes('FROM form_stages WHERE id = $1')) {
       const stage = state.formStages.find((s) => s.id === String(params[0]))
       return Promise.resolve({ rows: stage ? [{ ...stage }] : [], rowCount: stage ? 1 : 0 })
     }
@@ -558,6 +579,14 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: [{ value: state.settings }], rowCount: 1 })
     }
 
+    if (q.startsWith('UPDATE system_settings SET value = $1')) {
+      state.settings = typeof params[0] === 'string' ? JSON.parse(params[0]) : params[0]
+      return Promise.resolve({
+        rows: [{ updated_at: new Date().toISOString() }],
+        rowCount: 1,
+      })
+    }
+
     if (q.startsWith("SELECT COUNT(*) FROM documents WHERE stage_submission_id = $1 AND status = 'active'")) {
       const excluded = Array.isArray(params[1]) ? params[1] : []
       const count = state.documents.filter(
@@ -747,6 +776,7 @@ function createWorkflowMockPool() {
           id: stage.id,
           stage_no: stage.stage_no,
           default_deadline: ov ? ov.deadline : stage.default_deadline,
+          default_hard_deadline: ov ? ov.hard_deadline : stage.hard_deadline,
         }],
         rowCount: 1,
       })
@@ -758,8 +788,9 @@ function createWorkflowMockPool() {
         project_id: String(params[0]),
         stage_id: String(params[1]),
         new_deadline: params[2],
-        reason: params[3],
-        granted_by: String(params[4]),
+        new_hard_deadline: params[3],
+        reason: params[4],
+        granted_by: String(params[5]),
         created_at: new Date(),
       }
       state.extensions.push(row)
@@ -1240,8 +1271,24 @@ test('student draft/submit, advisor review, admin extension, take-down, and chan
   await submitGroupReviews(1)
   const unlocked = await jsonReq('GET', '/student/project/stages', undefined, '4')
   assert.equal(unlocked.body.data.stages[1].locked, false)
+  assert.equal(unlocked.body.data.stages[1].past_hard_deadline, true)
+  assert.equal(unlocked.body.data.stages[1].can_upload, false)
 
-  // Admin extends Form 2 deadline beyond current 2020 deadline
+  // Past hard deadline blocks PDF upload, draft save, and submission
+  const samplePdf = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n')
+  const blockedUpload = await uploadReq(2, '4', 'late-hard.pdf', samplePdf)
+  assert.equal(blockedUpload.status, 409)
+  assert.equal(blockedUpload.body.error.code, 'HARD_DEADLINE_PASSED')
+  assert.equal(
+    (await jsonReq('PUT', '/student/stages/2', { data: { summary: 'After hard deadline' } }, '4')).body.error.code,
+    'HARD_DEADLINE_PASSED',
+  )
+  assert.equal(
+    (await jsonReq('POST', '/student/stages/2/submit', {}, '4')).body.error.code,
+    'HARD_DEADLINE_PASSED',
+  )
+
+  // Admin extends Form 2 deadline beyond current 2020 deadline (+7 days default hard deadline)
   assert.equal(
     (
       await jsonReq(
@@ -1260,7 +1307,10 @@ test('student draft/submit, advisor review, admin extension, take-down, and chan
     '1',
   )
   assert.equal(ext.status, 201)
+  assert.equal(ext.body.data.extension.new_hard_deadline, '2032-01-08T00:00:00.000Z')
   assert.equal(ext.body.data.stage.overdue, false)
+  assert.equal(ext.body.data.stage.past_hard_deadline, false)
+  assert.equal(ext.body.data.stage.can_upload, true)
   assert.equal(ext.body.data.stage.deadline_source, 'extension')
 
   // Leader submits Forms 2..5 and Advisor approves -> publishes project
@@ -1601,6 +1651,19 @@ test('admin adds Form 6 with Group Report and Individual Report on one period wi
     }
   }
 
+  // Configure future deadline for Period 2 Form 2 (default canonical Form 2 was in 2020)
+  assert.equal(
+    (
+      await jsonReq(
+        'PATCH',
+        '/admin/periods/2/forms/2',
+        { deadline: '2031-02-01T10:00:00+07:00' },
+        '1',
+      )
+    ).status,
+    200,
+  )
+
   for (let n = 1; n <= 5; n += 1) {
     if (n === 5) {
       // Period 2 Form 5 only requires 'poster'
@@ -1714,4 +1777,298 @@ test('admin adds Form 6 with Group Report and Individual Report on one period wi
     (await jsonReq('GET', '/admin/periods/2/forms', undefined, '1')).body.data.stages.length,
     6,
   )
+})
+
+test('Form 5 stores GitHub repository link and exposes it across student, advisor, and admin endpoints', async () => {
+  pool.state.users.push({
+    id: '9',
+    student_staff_id: 'STU-GH-1',
+    name: 'GitHub Leader',
+    role: 'student',
+    study_program_id: '1',
+    email: 'stugh1@example.invalid',
+    is_active: true,
+  })
+  pool.state.projects.push({
+    id: '30',
+    title: 'Capstone GitHub Project',
+    overview: 'Testing GitHub link',
+    team_name: 'Team GitHub',
+    advisor_id: '2',
+    period_id: '1',
+    status: 'draft',
+    is_published: false,
+    thumbnail_url: null,
+    youtube_url: null,
+    form4_video_url: null,
+    github_url: null,
+    created_at: new Date().toISOString(),
+  })
+  pool.state.projectMembers.push({
+    id: '301',
+    project_id: '30',
+    user_id: '9',
+    study_program_id: '1',
+    is_leader: true,
+  })
+  for (const stageId of ['1', '2', '3', '4']) {
+    pool.state.stageSubmissions.push({
+      id: `sub-30-${stageId}`,
+      project_id: '30',
+      stage_id: stageId,
+      status: 'approved',
+      data: {},
+      submitted_at: new Date().toISOString(),
+      reviewed_by: '2',
+      reviewed_at: new Date().toISOString(),
+      approved_at: new Date().toISOString(),
+      deadline_at: null,
+      is_late: false,
+      penalty_percent: 0,
+      created_at: new Date(),
+      updated_at: new Date(),
+    })
+  }
+
+  const invalidGithub = await jsonReq(
+    'PUT',
+    '/student/stages/5',
+    { data: { summary: 'Repo link check' }, github_url: 'ftp://invalid.example.com' },
+    '9',
+  )
+  assert.equal(invalidGithub.status, 400)
+
+  const saved = await jsonReq(
+    'PUT',
+    '/student/stages/5',
+    {
+      data: { summary: 'Final repository attached' },
+      github_url: 'https://github.com/capstone-submission/capstone-web',
+    },
+    '9',
+  )
+  assert.equal(saved.status, 200)
+  assert.equal(saved.body.data.stage_no, 5)
+
+  const studentProject = await jsonReq('GET', '/student/project', undefined, '9')
+  assert.equal(
+    studentProject.body.data.github_url,
+    'https://github.com/capstone-submission/capstone-web',
+  )
+
+  const advisorDetail = await jsonReq('GET', '/advisor/groups/30', undefined, '2')
+  assert.equal(
+    advisorDetail.body.data.project.github_url,
+    'https://github.com/capstone-submission/capstone-web',
+  )
+
+  const adminDetail = await jsonReq('GET', '/admin/groups/30', undefined, '1')
+  assert.equal(
+    adminDetail.body.data.project.github_url,
+    'https://github.com/capstone-submission/capstone-web',
+  )
+})
+
+test('soft deadline allows late upload while custom hard deadline enforces +7 day default and blocks overdue uploads', async () => {
+  pool.state.users.push({
+    id: '11',
+    student_staff_id: 'STU-DL-1',
+    name: 'Deadline Leader',
+    role: 'student',
+    study_program_id: '1',
+    email: 'studl1@example.invalid',
+    is_active: true,
+  })
+  pool.state.projects.push({
+    id: '31',
+    title: 'Capstone Deadline Project',
+    overview: 'Testing soft/hard deadline',
+    team_name: 'Team Deadline',
+    advisor_id: '2',
+    period_id: '2',
+    status: 'draft',
+    is_published: false,
+    thumbnail_url: null,
+    youtube_url: null,
+    form4_video_url: null,
+    github_url: null,
+    created_at: new Date().toISOString(),
+  })
+  pool.state.projectMembers.push({
+    id: '311',
+    project_id: '31',
+    user_id: '11',
+    study_program_id: '1',
+    is_leader: true,
+  })
+
+  const now = Date.now()
+  const softIso = new Date(now - 2 * 86400000).toISOString()
+  const futureHardIso = new Date(now + 5 * 86400000).toISOString()
+
+  // Rejects hard_deadline earlier than soft deadline
+  const invalidPair = await jsonReq(
+    'PUT',
+    '/admin/periods/2/form-deadlines',
+    {
+      stages: [
+        {
+          stage_no: 1,
+          deadline: softIso,
+          hard_deadline: new Date(now - 5 * 86400000).toISOString(),
+        },
+      ],
+    },
+    '1',
+  )
+  assert.equal(invalidPair.status, 400)
+
+  // Save soft deadline without hard_deadline -> defaults to +7 days
+  const autoHard = await jsonReq(
+    'PUT',
+    '/admin/periods/2/form-deadlines',
+    {
+      stages: [{ stage_no: 1, deadline: softIso }],
+    },
+    '1',
+  )
+  assert.equal(autoHard.status, 200)
+  const form1 = autoHard.body.data.stages.find((s) => s.stage_no === 1)
+  assert.equal(
+    new Date(form1.hard_deadline).getTime() - new Date(form1.deadline).getTime(),
+    7 * 86400000,
+  )
+
+  // Student in Period 2 can still upload between soft deadline and hard deadline
+  const validPdf = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n')
+  const softLateUpload = await uploadReq(1, '11', 'soft-late.pdf', validPdf)
+  assert.equal(softLateUpload.status, 201)
+
+  // Move hard deadline to the past -> blocks further uploads
+  const closedHard = await jsonReq(
+    'PUT',
+    '/admin/periods/2/form-deadlines',
+    {
+      stages: [
+        {
+          stage_no: 1,
+          deadline: softIso,
+          hard_deadline: new Date(now - 1 * 86400000).toISOString(),
+        },
+      ],
+    },
+    '1',
+  )
+  assert.equal(closedHard.status, 200)
+  const blockedUpload = await uploadReq(1, '11', 'too-late.pdf', validPdf)
+  assert.equal(blockedUpload.status, 409)
+  assert.equal(blockedUpload.body.error.code, 'HARD_DEADLINE_PASSED')
+
+  // Update with explicit future hard deadline restores upload permission
+  const explicitHard = await jsonReq(
+    'PUT',
+    '/admin/periods/2/form-deadlines',
+    {
+      stages: [{ stage_no: 1, deadline: softIso, hard_deadline: futureHardIso }],
+    },
+    '1',
+  )
+  assert.equal(explicitHard.status, 200)
+  assert.equal(
+    explicitHard.body.data.stages.find((s) => s.stage_no === 1).hard_deadline,
+    futureHardIso,
+  )
+  const reopenedUpload = await uploadReq(1, '11', 'reopened.pdf', validPdf)
+  assert.equal(reopenedUpload.status, 201)
+})
+
+test('admin Batas file supports full CRUD and connects custom document types to period forms', async () => {
+  // Create custom document limit
+  const created = await jsonReq(
+    'POST',
+    '/admin/settings/document-limits',
+    { label: 'Sertifikat HKI', max_mb: 15, extensions: ['pdf'] },
+    '1',
+  )
+  assert.equal(created.status, 201)
+  assert.equal(created.body.key, 'sertifikat_hki')
+  assert.equal(created.body.data.document_limits.sertifikat_hki.max_mb, 15)
+
+  // Duplicate key rejected 409
+  const duplicate = await jsonReq(
+    'POST',
+    '/admin/settings/document-limits',
+    { label: 'Sertifikat HKI', max_mb: 10, extensions: ['pdf'] },
+    '1',
+  )
+  assert.equal(duplicate.status, 409)
+
+  // Appears in /admin/document-types
+  const docTypesRes = await jsonReq('GET', '/admin/document-types', undefined, '1')
+  assert.equal(docTypesRes.status, 200)
+  assert.ok(docTypesRes.body.data.some((d) => d.key === 'sertifikat_hki' && d.label === 'Sertifikat HKI'))
+
+  // Update custom document limit
+  const updated = await jsonReq(
+    'PATCH',
+    '/admin/settings/document-limits/sertifikat_hki',
+    { label: 'Bukti HKI Resmi', max_mb: 25, extensions: ['pdf', 'png'] },
+    '1',
+  )
+  assert.equal(updated.status, 200)
+  assert.equal(updated.body.data.document_limits.sertifikat_hki.label, 'Bukti HKI Resmi')
+  assert.equal(updated.body.data.document_limits.sertifikat_hki.max_mb, 25)
+
+  // Rejects max_mb above total_project_mb
+  assert.equal(
+    (
+      await jsonReq(
+        'PATCH',
+        '/admin/settings/document-limits/sertifikat_hki',
+        { max_mb: 9999 },
+        '1',
+      )
+    ).status,
+    400,
+  )
+
+  // Attach custom doc type to Period 2 Form 3
+  const attached = await jsonReq(
+    'PUT',
+    '/admin/periods/2/form-deadlines',
+    { stages: [{ stage_no: 3, required_documents: ['sertifikat_hki'] }] },
+    '1',
+  )
+  assert.equal(attached.status, 200)
+
+  // Cannot delete while referenced in period_form_deadlines (409 DOCUMENT_TYPE_IN_USE)
+  const blockedDelete = await jsonReq(
+    'DELETE',
+    '/admin/settings/document-limits/sertifikat_hki',
+    undefined,
+    '1',
+  )
+  assert.equal(blockedDelete.status, 409)
+  assert.equal(blockedDelete.body.error.code, 'DOCUMENT_TYPE_IN_USE')
+
+  // Remove reference from form, then delete succeeds
+  assert.equal(
+    (
+      await jsonReq(
+        'PUT',
+        '/admin/periods/2/form-deadlines',
+        { stages: [{ stage_no: 3, required_documents: ['form_pdf'] }] },
+        '1',
+      )
+    ).status,
+    200,
+  )
+  const deleted = await jsonReq(
+    'DELETE',
+    '/admin/settings/document-limits/sertifikat_hki',
+    undefined,
+    '1',
+  )
+  assert.equal(deleted.status, 200)
+  assert.equal(deleted.body.data.document_limits.sertifikat_hki, undefined)
 })

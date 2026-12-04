@@ -45,7 +45,10 @@ export default function StudentDashboard() {
                 <div className="wf-stage-content">
                   <div className="wf-title-row">
                     <h2>
-                      Form {stage.stage_no} · {stageTitles[stage.stage_no]}
+                      Form {stage.stage_no} ·{' '}
+                      {stage.name ||
+                        stageTitles[stage.stage_no] ||
+                        `Form ${stage.stage_no}`}
                     </h2>
                     <Status value={stage.status} />
                   </div>

@@ -2,7 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   computeStageStates,
+  DEFAULT_HARD_DEADLINE_DAYS,
   effectiveDeadline,
+  effectiveDeadlines,
   evaluateLateness,
   nextStatus,
   normalizeStatus,
@@ -318,4 +320,53 @@ test('supports 6 sequential forms with custom required_documents on Form 6', () 
     'group_report',
     'individual_report',
   ])
+})
+
+test('effectiveDeadlines defaults hard deadline to +7 days and blocks upload/edit/submit once past hard deadline', () => {
+  assert.equal(DEFAULT_HARD_DEADLINE_DAYS, 7)
+  const soft = '2026-12-01T00:00:00.000Z'
+  const resolved = effectiveDeadlines({ defaultDeadline: soft })
+  assert.equal(resolved.deadline.toISOString(), soft)
+  assert.equal(resolved.hard_deadline.toISOString(), '2026-12-08T00:00:00.000Z')
+  assert.equal(resolved.hard_deadline_source, 'auto')
+
+  const betweenSoftAndHard = computeStageStates({
+    stages: stages({ 1: { default_deadline: soft } }),
+    submissions: [{ stage_id: 1, status: 'draft' }],
+    extensions: [],
+    now: '2026-12-05T00:00:00.000Z',
+  })[0]
+  assert.equal(betweenSoftAndHard.overdue, true)
+  assert.equal(betweenSoftAndHard.past_hard_deadline, false)
+  assert.equal(betweenSoftAndHard.can_upload, true)
+  assert.equal(betweenSoftAndHard.can_edit, true)
+  assert.equal(betweenSoftAndHard.can_submit, true)
+
+  const afterHard = computeStageStates({
+    stages: stages({ 1: { default_deadline: soft } }),
+    submissions: [{ stage_id: 1, status: 'draft' }],
+    extensions: [],
+    now: '2026-12-09T00:00:00.000Z',
+  })[0]
+  assert.equal(afterHard.overdue, true)
+  assert.equal(afterHard.past_hard_deadline, true)
+  assert.equal(afterHard.can_upload, false)
+  assert.equal(afterHard.can_edit, false)
+  assert.equal(afterHard.can_submit, false)
+
+  const afterExtension = computeStageStates({
+    stages: stages({ 1: { default_deadline: soft } }),
+    submissions: [{ stage_id: 1, status: 'draft' }],
+    extensions: [
+      {
+        stage_id: 1,
+        new_deadline: '2026-12-06T00:00:00.000Z',
+        new_hard_deadline: '2026-12-15T00:00:00.000Z',
+      },
+    ],
+    now: '2026-12-09T00:00:00.000Z',
+  })[0]
+  assert.equal(afterExtension.past_hard_deadline, false)
+  assert.equal(afterExtension.can_upload, true)
+  assert.equal(afterExtension.hard_deadline_source, 'extension')
 })

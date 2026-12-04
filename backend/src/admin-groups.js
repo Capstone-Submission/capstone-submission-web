@@ -4,7 +4,11 @@ import { audit, transaction } from './db.js'
 import { HttpError } from './errors.js'
 import { listProjectGroups, loadProjectWorkflowDetail } from './group-details.js'
 import { loadGroupPeerReviewSummary } from './peer-review.js'
-import { effectiveDeadline, loadStageStates } from './stage-engine.js'
+import {
+  DEFAULT_HARD_DEADLINE_DAYS,
+  effectiveDeadlines,
+  loadStageStates,
+} from './stage-engine.js'
 import {
   idSchema,
   pageResponse,
@@ -20,13 +24,24 @@ const adminGroupsQuerySchema = z.strictObject({
   keyword: z.string().trim().max(255).optional(),
 })
 
-const extensionSchema = z.strictObject({
-  new_deadline: z
-    .string()
-    .datetime({ offset: true })
-    .transform((value) => new Date(value)),
-  reason: z.string().trim().min(1).max(2000),
-})
+const extensionSchema = z
+  .strictObject({
+    new_deadline: z
+      .string()
+      .datetime({ offset: true })
+      .transform((value) => new Date(value)),
+    new_hard_deadline: z
+      .string()
+      .datetime({ offset: true })
+      .transform((value) => new Date(value))
+      .nullable()
+      .optional(),
+    reason: z.string().trim().min(1).max(2000),
+  })
+  .refine(
+    (data) => !data.new_hard_deadline || data.new_hard_deadline >= data.new_deadline,
+    'The hard deadline must be on or after the soft deadline.',
+  )
 
 const stageNoSchema = z.coerce.number().int().min(1).max(20)
 
@@ -88,7 +103,8 @@ export function adminGroupsRouter(pool) {
 
         const stageRes = await client.query(
           `SELECT fs.id, fs.stage_no,
-            CASE WHEN pfd.id IS NOT NULL THEN pfd.deadline ELSE fs.default_deadline END AS default_deadline
+            CASE WHEN pfd.id IS NOT NULL THEN pfd.deadline ELSE fs.default_deadline END AS default_deadline,
+            CASE WHEN pfd.id IS NOT NULL THEN pfd.hard_deadline ELSE fs.hard_deadline END AS default_hard_deadline
           FROM form_stages fs
           JOIN projects p ON p.id = $1
           LEFT JOIN period_form_deadlines pfd
@@ -114,17 +130,21 @@ export function adminGroupsRouter(pool) {
 
         const existingExtensions = (
           await client.query(
-            `SELECT new_deadline FROM deadline_extensions
+            `SELECT new_deadline, new_hard_deadline FROM deadline_extensions
             WHERE project_id = $1 AND stage_id = $2
             ORDER BY created_at, id`,
             [projectId, stage.id],
           )
         ).rows
 
-        const { deadline: currentDeadline } = effectiveDeadline(
-          stage.default_deadline,
-          existingExtensions,
-        )
+        const {
+          deadline: currentDeadline,
+          hard_deadline: currentHardDeadline,
+        } = effectiveDeadlines({
+          defaultDeadline: stage.default_deadline,
+          defaultHardDeadline: stage.default_hard_deadline,
+          extensions: existingExtensions,
+        })
         if (currentDeadline && input.new_deadline <= currentDeadline) {
           throw new HttpError(
             400,
@@ -133,15 +153,25 @@ export function adminGroupsRouter(pool) {
           )
         }
 
+        const resolvedHardDeadline =
+          input.new_hard_deadline ||
+          new Date(
+            input.new_deadline.getTime() +
+              DEFAULT_HARD_DEADLINE_DAYS * 24 * 60 * 60 * 1000,
+          )
+
         const inserted = (
           await client.query(
-            `INSERT INTO deadline_extensions (project_id, stage_id, new_deadline, reason, granted_by)
-            VALUES ($1, $2, $3, $4, $5)
-            RETURNING id, project_id, stage_id, new_deadline, reason, granted_by, created_at`,
+            `INSERT INTO deadline_extensions (
+              project_id, stage_id, new_deadline, new_hard_deadline, reason, granted_by
+            )
+            VALUES ($1, $2, $3, $4, $5, $6)
+            RETURNING id, project_id, stage_id, new_deadline, new_hard_deadline, reason, granted_by, created_at`,
             [
               projectId,
               stage.id,
               input.new_deadline.toISOString(),
+              resolvedHardDeadline.toISOString(),
               input.reason,
               request.user.id,
             ],
@@ -159,6 +189,10 @@ export function adminGroupsRouter(pool) {
               ? currentDeadline.toISOString()
               : null,
             new_deadline: input.new_deadline.toISOString(),
+            previous_hard_deadline: currentHardDeadline
+              ? currentHardDeadline.toISOString()
+              : null,
+            new_hard_deadline: resolvedHardDeadline.toISOString(),
             reason: input.reason,
           },
         )

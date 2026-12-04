@@ -35,12 +35,23 @@ const formTemplates = Object.freeze({
   ),
 })
 
+const httpUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .max(500)
+  .refine(
+    (value) => /^https?:\/\//i.test(value),
+    'Use an http:// or https:// URL.',
+  )
+
 const draftSchema = z.strictObject({
   data: z.record(z.string(), z.unknown()).optional(),
   overview: z.string().trim().max(5000).optional(),
   team_name: z.string().trim().min(1).max(150).optional(),
-  youtube_url: z.string().trim().url().max(500).nullable().optional(),
-  form4_video_url: z.string().trim().url().max(500).nullable().optional(),
+  youtube_url: httpUrlSchema.nullable().optional(),
+  form4_video_url: httpUrlSchema.nullable().optional(),
+  github_url: httpUrlSchema.nullable().optional(),
 })
 
 const submitSchema = z
@@ -155,7 +166,8 @@ export function studentRouter({ pool, config }) {
       input.overview !== undefined ||
       input.team_name !== undefined ||
       input.youtube_url !== undefined ||
-      input.form4_video_url !== undefined
+      input.form4_video_url !== undefined ||
+      input.github_url !== undefined
     ) {
       await transaction(pool, async (client) => {
         if (input.data !== undefined) {
@@ -173,6 +185,7 @@ export function studentRouter({ pool, config }) {
           'team_name',
           'youtube_url',
           'form4_video_url',
+          'github_url',
         ].filter((key) => input[key] !== undefined)
 
         if (projectFields.length > 0) {

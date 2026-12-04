@@ -76,6 +76,22 @@ export const ALLOWED_REQUIRED_DOCUMENT_TYPES = Object.freeze([
   ...FINAL_DOCUMENT_TYPES,
 ])
 
+export function buildConfigurableDocumentTypes(documentLimits = {}) {
+  const result = [...CONFIGURABLE_DOCUMENT_TYPES]
+  const known = new Set(result.map((item) => item.key))
+  for (const [key, rule] of Object.entries(documentLimits || {})) {
+    if (known.has(key)) continue
+    known.add(key)
+    result.push({
+      key,
+      label: rule?.label || key,
+      scope: 'group',
+      is_custom: true,
+    })
+  }
+  return result
+}
+
 export function isGenericFormDocType(docType) {
   return docType === GENERAL_FORM_DOCUMENT_TYPE || /^form_\d+$/.test(docType)
 }

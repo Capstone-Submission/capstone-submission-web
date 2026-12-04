@@ -41,16 +41,30 @@ export function Feedback({ error, message, retry }) {
 export function Deadline({ stage }) {
   return (
     <div
-      className={`wf-deadline${stage.overdue || stage.penalty?.applied ? ' is-late' : ''}`}
+      className={`wf-deadline${stage.past_hard_deadline || stage.overdue || stage.penalty?.applied ? ' is-late' : ''}`}
     >
       <span>
-        Deadline{stage.deadline_source === 'extension' ? ' (diperpanjang)' : ''}
+        Soft deadline
+        {stage.deadline_source === 'extension' ? ' (diperpanjang)' : ''}
       </span>
       <strong>{formatWibDate(stage.deadline)}</strong>
-      {stage.penalty?.applied ? (
+      {stage.hard_deadline && (
+        <>
+          <span style={{ marginTop: '6px', display: 'block' }}>
+            Hard deadline (tutup upload)
+            {stage.hard_deadline_source === 'extension' ? ' (diperpanjang)' : ''}
+          </span>
+          <strong>{formatWibDate(stage.hard_deadline)}</strong>
+        </>
+      )}
+      {stage.past_hard_deadline ? (
+        <p>Lewat hard deadline · Pengunggahan dan pengiriman form ditutup.</p>
+      ) : stage.penalty?.applied ? (
         <p>Pengumpulan terlambat · Penalti {stage.penalty.percent}%</p>
       ) : stage.penalty?.projected ? (
-        <p>Lewat deadline · Penalti pengumpulan {stage.penalty.percent}%</p>
+        <p>
+          Lewat soft deadline · Penalti pengumpulan {stage.penalty.percent}%
+        </p>
       ) : null}
     </div>
   )

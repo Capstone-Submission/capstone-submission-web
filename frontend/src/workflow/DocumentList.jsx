@@ -13,12 +13,22 @@ export default function DocumentList({
 }) {
   const [viewing, setViewing] = useState(null)
   const [upload, setUpload] = useState(null)
+  const isTypedStage =
+    Boolean(stage.checklist?.items?.length) &&
+    stage.checklist.items.some(
+      (item) =>
+        item.doc_type !== `form_${stage.stage_no}` &&
+        item.doc_type !== 'form_pdf',
+    )
+  const docLabel = (docType) =>
+    limits?.document_limits?.[docType]?.label ||
+    documentLabels[docType] ||
+    docType
   const maxReached =
-    stage.stage_no < 5 && stage.documents.length >= limits?.max_pdfs_per_form
-  const rows =
-    stage.stage_no === 5
-      ? stage.checklist.items
-      : [{ doc_type: `form_${stage.stage_no}`, member_id: null }]
+    !isTypedStage && stage.documents.length >= limits?.max_pdfs_per_form
+  const rows = isTypedStage
+    ? stage.checklist.items
+    : [{ doc_type: `form_${stage.stage_no}`, member_id: null }]
   function documentRow(doc, editable) {
     return (
       <div className="wf-document" key={doc.id}>
@@ -60,7 +70,7 @@ export default function DocumentList({
     >
       <div className="wf-title-row">
         <h2 id="documents-heading">
-          {stage.stage_no === 5 ? 'Checklist dokumen akhir' : 'Dokumen form'}
+          {isTypedStage ? 'Checklist dokumen wajib' : 'Dokumen form'}
         </h2>
         <span>
           {stage.checklist.completed_count}/{stage.checklist.required_count}{' '}
@@ -68,14 +78,19 @@ export default function DocumentList({
         </span>
       </div>
       <p className="wf-muted">
-        {stage.stage_no === 5
-          ? 'Sepuluh jenis dokumen. Laporan individu diunggah oleh masing-masing anggota.'
+        {isTypedStage
+          ? 'Lengkapi dokumen wajib sesuai daftar jenis dokumen form ini.'
           : `Unggah minimal satu PDF. Batas ${limits?.max_pdfs_per_form ?? 3} file untuk form ini.`}
       </p>
+      {stage.past_hard_deadline && (
+        <p className="wf-danger">
+          Pengunggahan ditutup karena hard deadline telah terlewati.
+        </p>
+      )}
       {rows.map((item) => {
         const docs = stage.documents.filter(
           (doc) =>
-            stage.stage_no < 5 ||
+            !isTypedStage ||
             (doc.doc_type === item.doc_type &&
               (item.member_id === null ||
                 String(doc.member_id) === item.member_id)),
@@ -89,10 +104,10 @@ export default function DocumentList({
             key={`${item.doc_type}:${item.member_id}`}
             className="wf-document-type"
           >
-            {stage.stage_no === 5 && (
+            {isTypedStage && (
               <div className="wf-title-row">
                 <h3>
-                  {documentLabels[item.doc_type]}
+                  {docLabel(item.doc_type)}
                   {item.member_name ? ` · ${item.member_name}` : ''}
                 </h3>
                 <span
@@ -110,13 +125,12 @@ export default function DocumentList({
                   : 'Belum ada PDF.'}
               </p>
             )}
-            {editable && (stage.stage_no < 5 ? !maxReached : !docs.length) && (
+            {editable && (!isTypedStage ? !maxReached : !docs.length) && (
               <button
                 type="button"
                 onClick={() => setUpload({ docType: item.doc_type })}
               >
-                Unggah{' '}
-                {stage.stage_no === 5 ? documentLabels[item.doc_type] : 'PDF'}
+                Unggah {isTypedStage ? docLabel(item.doc_type) : 'PDF'}
               </button>
             )}
           </div>

@@ -34,7 +34,7 @@ const releaseYearExpr =
   'SUBSTRING(pe.academic_year, 6, 4)::int'
 
 const publicProjectColumns = `p.id, p.title, p.overview, p.team_name, p.thumbnail_url,
-  p.youtube_url, p.form4_video_url, p.created_at,
+  p.youtube_url, p.form4_video_url, p.github_url, p.created_at,
   ${releaseYearExpr} AS release_year,
   jsonb_build_object('id', pe.id::text, 'academic_year', pe.academic_year, 'release_year', ${releaseYearExpr}) AS period,
   CASE WHEN a.id IS NOT NULL THEN jsonb_build_object('id', a.id::text, 'name', a.name) END AS advisor,

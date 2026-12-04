@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  buildConfigurableDocumentTypes,
   documentChecklist,
   FINAL_DOCUMENT_TYPES,
 } from '../src/document-checklist.js'
@@ -119,4 +120,16 @@ test('custom required_documents per form overrides defaults including empty chec
   const empty = documentChecklist(4, [], members, [])
   assert.equal(empty.required_count, 0)
   assert.equal(empty.complete, true)
+})
+
+test('buildConfigurableDocumentTypes merges built-in and custom document limits without duplicates', () => {
+  const types = buildConfigurableDocumentTypes({
+    poster: { label: 'Poster Override', max_mb: 10, extensions: ['pdf'] },
+    sertifikat_hki: { label: 'Sertifikat HKI', max_mb: 15, extensions: ['pdf'] },
+  })
+  assert.equal(types.filter((t) => t.key === 'poster').length, 1)
+  const custom = types.find((t) => t.key === 'sertifikat_hki')
+  assert.ok(custom)
+  assert.equal(custom.label, 'Sertifikat HKI')
+  assert.equal(custom.is_custom, true)
 })

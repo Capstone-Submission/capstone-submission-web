@@ -143,7 +143,7 @@ export async function saveStagePdfUpload(
     if (
       extension &&
       extension !== '.pdf' &&
-      !FINAL_DOCUMENT_TYPES.includes(docType)
+      isGenericFormDocType(docType)
     ) {
       throw new HttpError(
         400,
@@ -219,6 +219,13 @@ export async function saveStagePdfUpload(
           409,
           'INVALID_TRANSITION',
           'Documents cannot be uploaded or replaced after the form is approved.',
+        )
+      }
+      if (stageState.past_hard_deadline) {
+        throw new HttpError(
+          409,
+          'HARD_DEADLINE_PASSED',
+          'The hard deadline for this form has passed. Uploads are closed.',
         )
       }
 

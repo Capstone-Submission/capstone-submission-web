@@ -66,6 +66,10 @@ export function nextStatus(current, action) {
 
 const toDate = (value) => (value == null ? null : new Date(value))
 
+export const DEFAULT_HARD_DEADLINE_DAYS = 7
+const DAY_MS = 24 * 60 * 60 * 1000
+const addDays = (date, days) => new Date(date.getTime() + days * DAY_MS)
+
 /** Latest of the form default deadline and all extensions for this team. */
 export function effectiveDeadline(defaultDeadline, extensions = []) {
   const base = toDate(defaultDeadline)
@@ -79,6 +83,55 @@ export function effectiveDeadline(defaultDeadline, extensions = []) {
     }
   }
   return { deadline, source }
+}
+
+/** Resolves effective soft and hard deadlines (defaults hard deadline to +7 days). */
+export function effectiveDeadlines({
+  defaultDeadline,
+  defaultHardDeadline = null,
+  extensions = [],
+  graceDays = DEFAULT_HARD_DEADLINE_DAYS,
+}) {
+  const baseSoft = toDate(defaultDeadline)
+  const explicitBaseHard = toDate(defaultHardDeadline)
+  const baseHard =
+    explicitBaseHard || (baseSoft ? addDays(baseSoft, graceDays) : null)
+
+  let deadline = baseSoft
+  let source = baseSoft ? 'default' : null
+  let hardDeadline = baseHard
+  let hardSource = explicitBaseHard
+    ? 'default'
+    : baseHard
+      ? 'auto'
+      : null
+
+  for (const extension of extensions) {
+    const candidateSoft = toDate(extension.new_deadline)
+    if (candidateSoft && (!deadline || candidateSoft > deadline)) {
+      deadline = candidateSoft
+      source = 'extension'
+    }
+    const explicitExtHard = toDate(extension.new_hard_deadline)
+    const candidateHard =
+      explicitExtHard ||
+      (candidateSoft ? addDays(candidateSoft, graceDays) : null)
+    if (candidateHard && (!hardDeadline || candidateHard > hardDeadline)) {
+      hardDeadline = candidateHard
+      hardSource = 'extension'
+    }
+  }
+
+  if (deadline && hardDeadline && hardDeadline < deadline) {
+    hardDeadline = deadline
+  }
+
+  return {
+    deadline,
+    source,
+    hard_deadline: hardDeadline,
+    hard_deadline_source: hardSource,
+  }
 }
 
 /** Late means strictly after the deadline. No deadline means never late. */
@@ -110,10 +163,18 @@ export function computeStageStates({
       (item) => String(item.stage_id) === String(stage.id),
     )
     const status = normalizeStatus(submission?.status)
-    const { deadline, source } = effectiveDeadline(
-      stage.default_deadline,
-      extensions.filter((item) => String(item.stage_id) === String(stage.id)),
-    )
+    const {
+      deadline,
+      source,
+      hard_deadline: hardDeadline,
+      hard_deadline_source: hardSource,
+    } = effectiveDeadlines({
+      defaultDeadline: stage.default_deadline,
+      defaultHardDeadline: stage.hard_deadline,
+      extensions: extensions.filter(
+        (item) => String(item.stage_id) === String(stage.id),
+      ),
+    })
     const percent = Number(stage.late_penalty_percent ?? 5)
     const peerReviewBefore =
       previousActiveStageNo == null
@@ -146,8 +207,12 @@ export function computeStageStates({
       status === 'draft' ||
       status === 'revision_needed'
     const overdue = Boolean(deadline) && waiting && current > deadline
+    const pastHardDeadline =
+      Boolean(hardDeadline) &&
+      status !== STAGE_STATUS.APPROVED &&
+      current > hardDeadline
     const hasSubmitted = Boolean(submission?.submitted_at)
-    const canEdit = !locked && status !== 'approved'
+    const canEdit = !locked && status !== 'approved' && !pastHardDeadline
 
     return {
       stage_id: String(stage.id),
@@ -166,6 +231,10 @@ export function computeStageStates({
       has_submitted: hasSubmitted,
       deadline,
       deadline_source: source,
+      hard_deadline: hardDeadline,
+      hard_deadline_source: hardSource,
+      past_hard_deadline: pastHardDeadline,
+      can_upload: canEdit,
       late_penalty_percent: percent,
       overdue,
       penalty: hasSubmitted
@@ -194,6 +263,7 @@ export async function loadStageStates(db, projectId, now = new Date()) {
     `SELECT fs.id, fs.stage_no,
       COALESCE(pfd.name, fs.name) AS name,
       CASE WHEN pfd.id IS NOT NULL THEN pfd.deadline ELSE fs.default_deadline END AS default_deadline,
+      CASE WHEN pfd.id IS NOT NULL THEN pfd.hard_deadline ELSE fs.hard_deadline END AS hard_deadline,
       COALESCE(pfd.is_active, fs.is_active) AS is_active,
       COALESCE(pfd.late_penalty_percent, fs.late_penalty_percent) AS late_penalty_percent,
       pfd.required_documents
@@ -221,7 +291,7 @@ export async function loadStageStates(db, projectId, now = new Date()) {
     [projectId],
   )
   const extensions = await db.query(
-    `SELECT stage_id, new_deadline, reason, created_at, id
+    `SELECT stage_id, new_deadline, new_hard_deadline, reason, created_at, id
     FROM deadline_extensions WHERE project_id = $1 ORDER BY created_at, id`,
     [projectId],
   )
@@ -326,6 +396,16 @@ export async function transitionStage(
         409,
         'STAGE_LOCKED',
         'Complete and get the previous form approved first.',
+      )
+    }
+    if (
+      (action === STAGE_ACTION.SAVE_DRAFT || action === STAGE_ACTION.SUBMIT) &&
+      state.past_hard_deadline
+    ) {
+      throw new HttpError(
+        409,
+        'HARD_DEADLINE_PASSED',
+        'The hard deadline for this form has passed. Uploads and submissions are closed.',
       )
     }
     const target = nextStatus(state.status, action)
