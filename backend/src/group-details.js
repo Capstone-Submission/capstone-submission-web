@@ -105,13 +105,37 @@ export async function loadProjectWorkflowDetail(
   )
   const commentsResult = await db.query(
     `SELECT c.id, c.stage_submission_id, c.user_id, u.name AS author_name,
-      u.role AS author_role, c.body, c.is_hidden, c.created_at
+      u.role AS author_role, c.body, c.is_hidden, c.created_at,
+      c.attachment_path, c.attachment_original_name, c.attachment_mime_type,
+      c.attachment_size_bytes
     FROM comments c
     JOIN users u ON u.id = c.user_id
     WHERE c.project_id = $1 ${includeHiddenComments ? '' : 'AND NOT c.is_hidden'}
     ORDER BY c.created_at DESC, c.id DESC`,
     [projectId],
   )
+  const comments = commentsResult.rows.map((comment) => {
+    const {
+      attachment_path: attachmentPath,
+      attachment_original_name: attachmentName,
+      attachment_mime_type: attachmentMime,
+      attachment_size_bytes: attachmentSize,
+      ...safeComment
+    } = comment
+    return {
+      ...safeComment,
+    attachment: attachmentPath
+      ? {
+          original_name: attachmentName,
+          mime_type: attachmentMime,
+          size_bytes:
+            attachmentSize == null
+              ? null
+              : Number(attachmentSize),
+        }
+      : null,
+    }
+  })
   const changeRequestsResult = await db.query(
     `SELECT cr.id, cr.project_id, cr.requested_by, req.name AS requested_by_name,
       cr.reason, cr.status, cr.reviewed_by, rev.name AS reviewed_by_name,
@@ -166,7 +190,7 @@ export async function loadProjectWorkflowDetail(
           )
         : [],
       comments: submissionId
-        ? commentsResult.rows.filter(
+        ? comments.filter(
             (comment) => String(comment.stage_submission_id) === submissionId,
           )
         : [],
@@ -178,7 +202,7 @@ export async function loadProjectWorkflowDetail(
     stages,
     upload_limits: uploadLimits(settings.rows[0]?.value),
     history: historyResult.rows,
-    comments: commentsResult.rows,
+    comments,
     change_requests: changeRequestsResult.rows,
   }
 }

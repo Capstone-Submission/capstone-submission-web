@@ -56,6 +56,7 @@ Student yang belum ditempatkan dalam kelompok mendapat pesan untuk menghubungi A
 - Antarmuka upload saat ini menerima **PDF** sesuai API upload tim. Presentasi atau gambar perlu diekspor menjadi PDF. Jika Admin menonaktifkan PDF untuk suatu jenis, halaman menampilkan penjelasan.
 - Viewer mengambil file melalui endpoint berizin lalu merender dengan PDF.js. Tersedia pergantian halaman, zoom, teks halaman, dan unduhan. Token tidak dimasukkan ke URL.
 - Advisor dapat membaca dokumen, berkomentar, meminta revisi dengan catatan, dan menyetujui form. Staff lain mendapat akses baca dan komentar. Persetujuan form aktif terakhir menerbitkan proyek melalui stage engine.
+- Advisor dapat menyertakan satu PDF, gambar, DOC/DOCX, atau TXT sampai 20 MB pada komentar form. Panel keputusan, komentar, dan revision request berada di bawah detail form dengan lebar penuh agar nyaman digunakan.
 - Setelah proyek disetujui/terbit, ketua dapat mengajukan alasan perubahan dari dashboard. Advisor memutuskannya melalui halaman review.
 
 ## Menu Admin

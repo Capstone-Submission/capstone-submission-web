@@ -685,6 +685,30 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows, rowCount: rows.length })
     }
 
+    if (q.startsWith('INSERT INTO comments (')) {
+      const withStage = q.includes('stage_submission_id')
+      const row = {
+        id: nextId(),
+        project_id: String(params[0]),
+        stage_submission_id: withStage ? String(params[1]) : null,
+        user_id: String(params[withStage ? 2 : 1]),
+        body: params[withStage ? 3 : 2],
+        is_hidden: false,
+        created_at: new Date(),
+        attachment_path: params[withStage ? 4 : 3] || null,
+        attachment_original_name: params[withStage ? 5 : 4] || null,
+        attachment_mime_type: params[withStage ? 6 : 5] || null,
+        attachment_size_bytes: params[withStage ? 7 : 6] || null,
+      }
+      state.comments.push(row)
+      return Promise.resolve({ rows: [row], rowCount: 1 })
+    }
+
+    if (q.startsWith('SELECT id, project_id, attachment_path')) {
+      const comment = state.comments.find((item) => item.id === String(params[0]))
+      return Promise.resolve({ rows: comment ? [{ ...comment }] : [], rowCount: comment ? 1 : 0 })
+    }
+
     if (q.includes('FROM change_requests cr JOIN users req')) {
       const rows = state.changeRequests
         .filter((cr) => cr.project_id === String(params[0]))
@@ -1065,6 +1089,19 @@ async function uploadReq(stageNo, userId, filename, bytes, extra = {}) {
   return { status: res.status, body: text ? JSON.parse(text) : null }
 }
 
+async function advisorCommentReq(submissionId, userId, body, file = null) {
+  const form = new FormData()
+  form.append('body', body)
+  if (file) form.append('file', new Blob([file.bytes], { type: file.type }), file.name)
+  const res = await fetch(`${baseUrl}/advisor/stages/${submissionId}/comments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${sign(userId)}` },
+    body: form,
+  })
+  const text = await res.text()
+  return { status: res.status, headers: res.headers, body: text ? JSON.parse(text) : null }
+}
+
 test('student downloads the matching DOCX template for each form', async () => {
   for (const stageNo of [1, 2, 3, 4, 5]) {
     const response = await fetch(
@@ -1079,6 +1116,42 @@ test('student downloads the matching DOCX template for each form', async () => {
     const file = Buffer.from(await response.arrayBuffer())
     assert.equal(file.subarray(0, 2).toString(), 'PK')
   }
+})
+
+test('advisor comments accept an image attachment and authorized members can view it', async () => {
+  const submission = {
+    id: '900',
+    project_id: '10',
+    stage_id: '1',
+    status: 'draft',
+  }
+  pool.state.stageSubmissions.push(submission)
+  const pngHeader = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+  const created = await advisorCommentReq(submission.id, '2', 'Please review this diagram.', {
+    name: 'diagram.png',
+    type: 'image/png',
+    bytes: pngHeader,
+  })
+  assert.equal(created.status, 201)
+  assert.equal(created.body.data.attachment.original_name, 'diagram.png')
+  assert.equal(created.body.data.attachment.mime_type, 'image/png')
+
+  const commentId = created.body.data.id
+  const memberView = await fetch(`${baseUrl}/advisor/comments/${commentId}/file`, {
+    headers: { Authorization: `Bearer ${sign('5')}` },
+  })
+  assert.equal(memberView.status, 200)
+  assert.equal(memberView.headers.get('content-type'), 'image/png')
+  assert.deepEqual(Buffer.from(await memberView.arrayBuffer()), pngHeader)
+
+  const outsiderView = await fetch(`${baseUrl}/advisor/comments/${commentId}/file`, {
+    headers: { Authorization: `Bearer ${sign('6')}` },
+  })
+  assert.equal(outsiderView.status, 404)
+  await fs.rm(path.join(tempUploadDir, 'comment-attachments'), {
+    recursive: true,
+    force: true,
+  })
 })
 
 test('admin configures per-period form deadlines and student sees their period deadlines', async () => {
