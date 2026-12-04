@@ -34,7 +34,7 @@ Password awal: `CapstoneDemo123!`. Seed tidak mengganti password yang sudah diub
 | Halaman                                      | Akses                  | Akun untuk mencoba                                                                            |
 | -------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------- |
 | `/student`                                   | Student                | `DUMMY-STUDENT-7`, ketua Demo Security                                                        |
-| `/student/forms/1` sampai `/student/forms/5` | Anggota kelompok       | Student kelompok tersebut                                                                     |
+| `/student/forms/1` sampai `/student/forms/6` | Student group members | Student in the project; group forms are read-only for non-leaders                          |
 | `/student/statement-letter`                  | Student                | Surat memakai data kelompok yang diakses                                                      |
 | `/advisor`                                   | Staff atau Super Admin | `DUMMY-STAFF-1`, Advisor semua kelompok demo                                                  |
 | `/advisor/groups/:projectId`                 | Staff atau Super Admin | `DUMMY-STAFF-2` dapat membaca tetapi tidak memberi keputusan pada kelompok milik Advisor lain |
@@ -42,15 +42,16 @@ Password awal: `CapstoneDemo123!`. Seed tidak mengganti password yang sudah diub
 
 Student yang belum ditempatkan dalam kelompok mendapat pesan untuk menghubungi Admin. Halaman Student dan Advisor memeriksa sesi serta role sebelum memuat data privat. API tetap memeriksa izin setiap request.
 
-## Lima form dan dokumen
+## Student forms and documents
 
 - Dashboard menampilkan status, deadline dalam WIB, perpanjangan, penalti, dan kelengkapan setiap form. Pembukaan form mengikuti respons stage engine backend.
 - Deadline dan pengumuman form mengikuti periode akademik proyek. Pengaturan periode lain tidak mengubah jadwal kelompok tersebut.
-- Anggota dapat menyimpan draft dan mengunggah PDF sebelum form disetujui. Hanya ketua dapat mengirim form yang lengkap ke Advisor.
+- The Student dashboard is English and responsive. Group leaders save and submit group forms; members can view them without editing or submitting.
+- Members can upload or replace only their own Individual Report. The server enforces the same boundary as the UI.
 - Form 1 memuat nama tim dan ringkasan proyek; semua form memiliki catatan; Form 4 memuat tautan video dan YouTube.
 - Form 1 sampai 4 membutuhkan minimal satu PDF. Jumlah maksimal mengikuti pengaturan Admin (`max_pdfs_per_form`).
-- Form 5 membutuhkan sepuluh jenis dokumen BRD. Setiap anggota mengunggah Individual Report miliknya sendiri, sedangkan sembilan jenis lainnya untuk kelompok. Kelompok dua orang membutuhkan sebelas file wajib.
-- Batas tiga PDF tidak diterapkan pada Form 5. Satu file aktif per jenis dokumen, atau per anggota untuk Individual Report. Penggantian file mengarsipkan versi sebelumnya.
+- Required documents come from the project's period configuration, including Form 6. A configured Form 6 can require a Group Report and one Individual Report per member.
+- Typed checklists use one active file per type, or per member for Individual Reports. Replacing a file archives the previous version.
 - Ukuran mengikuti konfigurasi Admin dan batas keras upload server 100 MB. Kuota total memperhitungkan seluruh PDF aktif di kelima form.
 - Antarmuka upload saat ini menerima **PDF** sesuai API upload tim. Presentasi atau gambar perlu diekspor menjadi PDF. Jika Admin menonaktifkan PDF untuk suatu jenis, halaman menampilkan penjelasan.
 - Viewer mengambil file melalui endpoint berizin lalu merender dengan PDF.js. Tersedia pergantian halaman, zoom, teks halaman, dan unduhan. Token tidak dimasukkan ke URL.

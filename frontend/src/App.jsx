@@ -184,7 +184,7 @@ export default function App() {
       await logout()
       navigate('/login', { replace: true })
     } catch {
-      setLogoutError('Log out belum berhasil. Periksa koneksi dan coba lagi.')
+      setLogoutError('Log out failed. Check your connection and try again.')
     } finally {
       setLoggingOut(false)
     }
@@ -217,7 +217,7 @@ export default function App() {
   return (
     <>
       <a className="skip-link" href="#katalog">
-        Lewati ke konten utama
+        Skip to main content
       </a>
       <header className="site-header" id="atas">
         <div className="container masthead">
@@ -228,7 +228,7 @@ export default function App() {
               Faculty of Artificial Intelligence and Smart Manufacturing
             </p>
           </div>
-          <nav className="masthead-nav" aria-label="Navigasi utama">
+          <nav className="masthead-nav" aria-label="Main navigation">
             {pathname === '/login' ? (
               <Link className="masthead-action" to="/">
                 Projects
@@ -241,7 +241,7 @@ export default function App() {
                     to={adminPage || workspace ? '/' : homeForRole(user.role)}
                   >
                     {adminPage || workspace
-                      ? 'Katalog'
+                      ? 'Catalog'
                       : user.role === 'super_admin'
                         ? 'Super Admin'
                         : 'Dashboard'}
@@ -255,7 +255,7 @@ export default function App() {
                   type="button"
                   onClick={() => setChangingPassword(true)}
                 >
-                  Ubah password
+                  Change password
                 </button>
                 <button
                   className="masthead-action"
@@ -290,7 +290,7 @@ export default function App() {
       {pathname !== '/login' && (
         <footer className="site-footer">
           <div className="container footer-content">
-            <a href="#atas">Kembali ke atas</a>
+            <a href="#atas">Back to top</a>
           </div>
         </footer>
       )}

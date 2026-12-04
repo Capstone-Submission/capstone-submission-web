@@ -4,9 +4,9 @@ import { getStageActivity } from './activity.js'
 import { statusLabels } from './labels.js'
 
 const activityRoleLabels = {
-  student: 'Mahasiswa',
+  student: 'Student',
   staff: 'Advisor',
-  super_admin: 'Admin',
+  super_admin: 'Super Admin',
 }
 
 export function Status({ value }) {
@@ -30,10 +30,10 @@ export function Feedback({ error, message, retry }) {
       ))}
       {retry && (
         <button type="button" onClick={retry}>
-          Coba lagi
+          Try again
         </button>
       )}
-      {error?.status === 401 && <Link to="/login">Log in kembali</Link>}
+      {error?.status === 401 && <Link to="/login">Log in again</Link>}
     </div>
   )
 }
@@ -44,13 +44,13 @@ export function Deadline({ stage }) {
       className={`wf-deadline${stage.overdue || stage.penalty?.applied ? ' is-late' : ''}`}
     >
       <span>
-        Deadline{stage.deadline_source === 'extension' ? ' (diperpanjang)' : ''}
+        Deadline{stage.deadline_source === 'extension' ? ' (extended)' : ''}
       </span>
       <strong>{formatWibDate(stage.deadline)}</strong>
       {stage.penalty?.applied ? (
-        <p>Pengumpulan terlambat · Penalti {stage.penalty.percent}%</p>
+        <p>Submitted late · {stage.penalty.percent}% penalty</p>
       ) : stage.penalty?.projected ? (
-        <p>Lewat deadline · Penalti pengumpulan {stage.penalty.percent}%</p>
+        <p>Past deadline · {stage.penalty.percent}% submission penalty</p>
       ) : null}
     </div>
   )
@@ -59,8 +59,8 @@ export function Deadline({ stage }) {
 export function ProjectTeam({ project }) {
   return (
     <section className="wf-panel" aria-labelledby="team-heading">
-      <h2 id="team-heading">Tim proyek</h2>
-      <p className="wf-muted">{project.team_name || 'Nama tim belum diisi'}</p>
+      <h2 id="team-heading">Project team</h2>
+      <p className="wf-muted">{project.team_name || 'Team name not set'}</p>
       <ul className="wf-team">
         {project.members.map((member) => (
           <li key={member.member_id}>
@@ -68,20 +68,20 @@ export function ProjectTeam({ project }) {
               <strong>{member.name}</strong>
               <span>
                 {member.student_staff_id} ·{' '}
-                {member.study_program?.name || 'Program studi belum diisi'}
+                {member.study_program?.name || 'Study program not set'}
               </span>
             </div>
-            {member.is_leader && <span className="wf-role">Ketua</span>}
+            {member.is_leader && <span className="wf-role">Leader</span>}
           </li>
         ))}
       </ul>
       <dl className="wf-meta">
         <div>
           <dt>Advisor</dt>
-          <dd>{project.advisor?.name || 'Belum ditentukan'}</dd>
+          <dd>{project.advisor?.name || 'Not assigned'}</dd>
         </div>
         <div>
-          <dt>Tahun ajaran</dt>
+          <dt>Academic year</dt>
           <dd>{project.period.academic_year}</dd>
         </div>
       </dl>
@@ -125,9 +125,9 @@ export function StageActivity({ stage }) {
   const activity = getStageActivity(stage)
   return (
     <section className="wf-panel">
-      <h2>Catatan dan riwayat</h2>
+      <h2>Notes and history</h2>
       {stage.comments.length === 0 && stage.history.length === 0 ? (
-        <p className="wf-muted">Belum ada aktivitas pada form ini.</p>
+        <p className="wf-muted">No activity on this form yet.</p>
       ) : null}
       {activity.map(({ type, item }) => (
         <ActivityCard

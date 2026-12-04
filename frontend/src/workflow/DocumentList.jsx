@@ -9,34 +9,39 @@ export default function DocumentList({
   limits,
   usedBytes = 0,
   canEdit = false,
+  isLeader = false,
+  canUploadOwnReport = false,
   onUploaded,
 }) {
   const [viewing, setViewing] = useState(null)
   const [upload, setUpload] = useState(null)
+  const typedChecklist = stage.checklist.items.some(
+    (item) => item.doc_type !== `form_${stage.stage_no}`,
+  )
   const maxReached =
-    stage.stage_no < 5 && stage.documents.length >= limits?.max_pdfs_per_form
-  const rows =
-    stage.stage_no === 5
-      ? stage.checklist.items
-      : [{ doc_type: `form_${stage.stage_no}`, member_id: null }]
+    !typedChecklist &&
+    stage.documents.length >= limits?.max_pdfs_per_form
+  const rows = typedChecklist
+    ? stage.checklist.items
+    : [{ doc_type: `form_${stage.stage_no}`, member_id: null }]
   function documentRow(doc, editable) {
     return (
       <div className="wf-document" key={doc.id}>
         <div>
-          <strong>{doc.original_name || 'Dokumen PDF'}</strong>
+          <strong>{doc.original_name || 'PDF document'}</strong>
           <p>
-            {fileSize(doc.size_bytes)} · Versi {doc.version} ·{' '}
-            {doc.uploaded_by_name || 'Anggota tim'}
+            {fileSize(doc.size_bytes)} · Version {doc.version} ·{' '}
+            {doc.uploaded_by_name || 'Team member'}
           </p>
           {doc.scan_status === 'infected' && (
             <p className="wf-danger">
-              File ditandai bermasalah. Ganti dengan dokumen yang valid.
+              This file was flagged as unsafe. Replace it with a valid document.
             </p>
           )}
         </div>
         <div className="wf-actions">
           <button type="button" onClick={() => setViewing(doc)}>
-            Lihat PDF
+            View PDF
           </button>
           {editable && (
             <button
@@ -46,7 +51,7 @@ export default function DocumentList({
               }
               aria-label={`Ganti ${doc.original_name}`}
             >
-              Ganti
+              Replace
             </button>
           )}
         </div>
@@ -60,22 +65,22 @@ export default function DocumentList({
     >
       <div className="wf-title-row">
         <h2 id="documents-heading">
-          {stage.stage_no === 5 ? 'Checklist dokumen akhir' : 'Dokumen form'}
+          {typedChecklist ? 'Document checklist' : 'Form document'}
         </h2>
         <span>
           {stage.checklist.completed_count}/{stage.checklist.required_count}{' '}
-          lengkap
+          complete
         </span>
       </div>
       <p className="wf-muted">
-        {stage.stage_no === 5
-          ? 'Sepuluh jenis dokumen. Laporan individu diunggah oleh masing-masing anggota.'
-          : `Unggah minimal satu PDF. Batas ${limits?.max_pdfs_per_form ?? 3} file untuk form ini.`}
+        {typedChecklist
+          ? 'Upload every configured document. Each member uploads only their own Individual Report.'
+          : `Upload at least one PDF. This form allows up to ${limits?.max_pdfs_per_form ?? 3} files.`}
       </p>
       {rows.map((item) => {
         const docs = stage.documents.filter(
           (doc) =>
-            stage.stage_no < 5 ||
+            !typedChecklist ||
             (doc.doc_type === item.doc_type &&
               (item.member_id === null ||
                 String(doc.member_id) === item.member_id)),
@@ -83,13 +88,15 @@ export default function DocumentList({
         const individual = item.doc_type === 'individual_report'
         const ownReport =
           !individual || String(stage.my_member_id) === item.member_id
-        const editable = canEdit && ownReport
+        const editable =
+          ownReport &&
+          (isLeader ? canEdit : canUploadOwnReport && individual)
         return (
           <div
             key={`${item.doc_type}:${item.member_id}`}
             className="wf-document-type"
           >
-            {stage.stage_no === 5 && (
+            {typedChecklist && (
               <div className="wf-title-row">
                 <h3>
                   {documentLabels[item.doc_type]}
@@ -98,25 +105,24 @@ export default function DocumentList({
                 <span
                   className={`wf-check${item.complete ? ' is-complete' : ''}`}
                 >
-                  {item.complete ? 'Lengkap' : 'Belum diunggah'}
+                  {item.complete ? 'Complete' : 'Not uploaded'}
                 </span>
               </div>
             )}
             {docs.map((doc) => documentRow(doc, editable))}
             {!docs.length && (
               <p className="wf-muted">
-                {individual && !ownReport && canEdit
-                  ? 'Menunggu unggahan anggota ini.'
-                  : 'Belum ada PDF.'}
+                {individual && !ownReport
+                  ? 'Waiting for this member to upload.'
+                  : 'No PDF uploaded yet.'}
               </p>
             )}
-            {editable && (stage.stage_no < 5 ? !maxReached : !docs.length) && (
+            {editable && (typedChecklist ? !docs.length : !maxReached) && (
               <button
                 type="button"
                 onClick={() => setUpload({ docType: item.doc_type })}
               >
-                Unggah{' '}
-                {stage.stage_no === 5 ? documentLabels[item.doc_type] : 'PDF'}
+                Upload {documentLabels[item.doc_type] || 'PDF'}
               </button>
             )}
           </div>
@@ -124,7 +130,7 @@ export default function DocumentList({
       })}
       {canEdit && maxReached && (
         <p className="wf-muted">
-          Batas file tercapai. Gunakan Ganti untuk memperbarui dokumen.
+          File limit reached. Use Replace to update an existing document.
         </p>
       )}
       {upload && (
@@ -145,13 +151,13 @@ export default function DocumentList({
       {stage.archived_documents.length > 0 && (
         <details className="wf-archive">
           <summary>
-            Versi sebelumnya ({stage.archived_documents.length})
+            Previous versions ({stage.archived_documents.length})
           </summary>
           {stage.archived_documents.map((doc) => documentRow(doc, false))}
         </details>
       )}
       {viewing && (
-        <Suspense fallback={<p role="status">Memuat PDF viewer…</p>}>
+        <Suspense fallback={<p role="status">Loading PDF viewer…</p>}>
           <PdfViewer document={viewing} onClose={() => setViewing(null)} />
         </Suspense>
       )}

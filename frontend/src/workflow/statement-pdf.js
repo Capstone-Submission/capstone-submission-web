@@ -5,7 +5,7 @@ import boldUrl from 'pdfjs-dist/standard_fonts/LiberationSans-Bold.ttf?url'
 
 async function asset(url) {
   const response = await fetch(url)
-  if (!response.ok) throw new Error('Aset surat tidak dapat dimuat. Coba lagi.')
+  if (!response.ok) throw new Error('The statement asset could not be loaded. Try again.')
   return response.arrayBuffer()
 }
 
@@ -20,7 +20,7 @@ export async function createStatementPdf({ project, city, date, declaration }) {
   const font = await pdf.embedFont(regular, { subset: true })
   const heading = await pdf.embedFont(bold, { subset: true })
   const image = await pdf.embedJpg(logo)
-  pdf.setTitle(`Surat Pernyataan - ${project.team_name || project.title}`)
+  pdf.setTitle(`Statement Letter - ${project.team_name || project.title}`)
   pdf.setAuthor('President University - Capstone Submission')
   const ink = rgb(0.157, 0.157, 0.157),
     blue = rgb(0.231, 0.349, 0.596)
@@ -107,39 +107,39 @@ export async function createStatementPdf({ project, city, date, declaration }) {
     color: blue,
   })
   y = 687
-  paragraph('SURAT PERNYATAAN PROYEK CAPSTONE', {
+  paragraph('CAPSTONE PROJECT STATEMENT', {
     face: heading,
     size: 14,
     gap: 5,
   })
-  paragraph('Draft untuk diperiksa dan ditandatangani oleh anggota kelompok.', {
+  paragraph('Draft for review and signatures by the team members.', {
     size: 9,
     gap: 20,
   })
-  paragraph('Judul proyek', { face: heading, gap: 0 })
+  paragraph('Project title', { face: heading, gap: 0 })
   paragraph(project.title)
-  paragraph(`Kelompok: ${project.team_name || '-'}`)
+  paragraph(`Team: ${project.team_name || '-'}`)
   paragraph(`Advisor: ${project.advisor?.name || '-'}`)
-  paragraph(`Tahun ajaran: ${project.period.academic_year}`)
-  paragraph('Anggota kelompok', { face: heading, gap: 3 })
+  paragraph(`Academic year: ${project.period.academic_year}`)
+  paragraph('Team members', { face: heading, gap: 3 })
   project.members.forEach((member, index) =>
     paragraph(
-      `${index + 1}. ${member.name} (${member.student_staff_id})${member.is_leader ? ' - Ketua' : ''}\n${member.study_program?.name || 'Program studi belum ditentukan'}`,
+      `${index + 1}. ${member.name} (${member.student_staff_id})${member.is_leader ? ' - Leader' : ''}\n${member.study_program?.name || 'Study program not set'}`,
       { indent: 8, width: bodyWidth - 8, gap: 5 },
     ),
   )
   y -= 10
   paragraph(declaration, { gap: 16 })
   paragraph(
-    `Demikian pernyataan ini kami buat untuk keperluan pengumpulan proyek capstone.`,
+    'We make this statement for the purpose of submitting our capstone project.',
   )
-  const formattedDate = new Intl.DateTimeFormat('id-ID', {
+  const formattedDate = new Intl.DateTimeFormat('en-US', {
     dateStyle: 'long',
     timeZone: 'Asia/Jakarta',
   }).format(new Date(`${date}T12:00:00+07:00`))
   ensure(60)
   paragraph(`${city}, ${formattedDate}`, { gap: 16 })
-  paragraph('Tanda tangan anggota kelompok', { face: heading })
+  paragraph('Team member signatures', { face: heading })
   project.members.forEach((member) => {
     ensure(88)
     y -= 36
@@ -154,7 +154,7 @@ export async function createStatementPdf({ project, city, date, declaration }) {
   const pages = pdf.getPages()
   pages.forEach((item, index) =>
     item.drawText(
-      `DRAFT - Belum ditandatangani | ${index + 1} / ${pages.length}`,
+      `DRAFT - Not signed | ${index + 1} / ${pages.length}`,
       { x: margin, y: 32, size: 8, font, color: blue },
     ),
   )

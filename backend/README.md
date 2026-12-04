@@ -9,12 +9,12 @@ Halaman dan cara mencoba tersedia di [panduan frontend](../frontend/README.md). 
 | Endpoint (prefix `/api`)                              | Pemakaian                                                                         |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `GET /student/project`                                | Metadata kelompok dan `my_membership`                                             |
-| `GET /student/project/stages`                         | Lima form, dokumen aktif/arsip, komentar, riwayat, checklist, dan `upload_limits` |
+| `GET /student/project/stages`                         | Configured forms (including Form 6), documents, comments, history, checklist, and `upload_limits` |
 | `GET /student/stages/:stageNo/template`               | Unduh template DOCX untuk Form 1 sampai 5                                        |
 | `GET /student/peer-review?stage_no=:stageNo`          | Kuesioner aktif, peer review untuk Form tersebut, dan progres kelompok             |
 | `POST /student/peer-review`                           | Isi atau perbarui penilaian; body wajib menyertakan `stage_no`                     |
-| `PUT /student/stages/:stageNo`                        | Draft: `data.summary`, nama tim/ringkasan proyek, tautan video                    |
-| `POST /student/stages/:stageNo/documents`             | Multipart `file`, `doc_type`, opsional `replace_document_id`                      |
+| `PUT /student/stages/:stageNo`                        | Group leader only: save `data.summary`, team/project fields, and video links      |
+| `POST /student/stages/:stageNo/documents`             | Leader uploads group documents; each member may upload only their own `individual_report` |
 | `POST /student/stages/:stageNo/submit`                | Pengumpulan oleh ketua; dokumen wajib diperiksa di server                         |
 | `GET /documents/:id/file`                             | PDF melalui Bearer token dan izin kelompok/role                                   |
 | `GET /advisor/groups`                                 | Daftar dengan `scope=mine/all`, keyword, status, periode, dan pagination          |
@@ -23,13 +23,13 @@ Halaman dan cara mencoba tersedia di [panduan frontend](../frontend/README.md). 
 | `POST /advisor/stages/:submissionId/request-revision` | Revisi dengan `note` wajib                                                        |
 | `POST /advisor/stages/:submissionId/comments`         | Komentar form                                                                     |
 
-Form 1 sampai 4 memerlukan setidaknya satu PDF aktif. Form 5 memerlukan sepuluh jenis dokumen sesuai BRD, dengan Individual Report untuk setiap anggota. Kekurangan menghasilkan `409 DOCUMENTS_INCOMPLETE` beserta daftar dokumen yang kurang. File berstatus arsip atau terdeteksi infected tidak memenuhi checklist.
+Form 1 sampai 4 memerlukan setidaknya satu PDF aktif. Required documents are resolved from the project's period configuration, so Form 6 can require a Group Report plus one Individual Report per member. Missing documents produce `409 DOCUMENTS_INCOMPLETE`. Archived or infected files never satisfy a checklist.
 
 Mahasiswa dapat mengunduh template DOCX yang sesuai dari halaman setiap Form, melengkapinya secara offline, lalu mengunggah hasil PDF. Template Form 1–5 berisi panduan proposal, system analysis, design, implementation, dan conclusion.
 
 Setelah setiap form dikirim, setiap mahasiswa mengisi peer review untuk masing-masing anggota kelompok lainnya. Jika memilih No pada pertanyaan Yes/No, mahasiswa wajib memberikan alasan minimal 100 karakter. Peer review tiap form disimpan terpisah; semua anggota harus menyelesaikan review form sebelumnya agar form aktif berikutnya dapat dibuka. Persetujuan Advisor tetap diwajibkan. Pengiriman atau pengubahan draft form yang masih terkunci menghasilkan `409 PEER_REVIEW_INCOMPLETE`. Mengisi review sebelum form dikirim menghasilkan `409 FORM_NOT_SUBMITTED`. Kuesioner awal berisi tiga pertanyaan Yes/No yang dikelola Admin di menu Peer Review.
 
-`max_pdfs_per_form` berlaku pada Form 1 sampai 4. Form 5 memakai satu file aktif per jenis, atau per anggota untuk Individual Report. Penggantian harus memakai jenis yang sama dan laporan individu hanya dapat diganti oleh pemiliknya. File duplikat tanpa penggantian menghasilkan `409 DOCUMENT_ALREADY_EXISTS`. Batas ukuran Admin, batas keras 100 MB per upload, dan kuota total proyek tetap berlaku. Jika penggantian gagal, file lama tetap aktif dan file baru dibersihkan.
+`max_pdfs_per_form` applies to generic form uploads. Typed checklists use one active file per type, or one per member for Individual Reports. A member cannot edit or submit group forms, upload group documents, or replace another member's report. Duplicate files without replacement return `409 DOCUMENT_ALREADY_EXISTS`. Admin size limits, the 100 MB hard upload limit, and total project quota still apply.
 
 Setiap stage detail sekarang memuat `checklist: { items, complete, completed_count, required_count }`. `upload_limits` memuat `max_pdfs_per_form`, `total_project_mb`, `max_upload_mb`, dan `document_limits`. Frontend tidak perlu mengakses pengaturan Admin untuk menampilkan batas yang berlaku.
 

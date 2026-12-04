@@ -35,22 +35,22 @@ export default function UploadPanel({
       !/\.pdf$/i.test(next.name) ||
       (next.type && next.type !== 'application/pdf')
     )
-      return setError(new Error('Pilih dokumen berformat PDF.'))
+      return setError(new Error('Choose a PDF document.'))
     if (!next.size || next.size > maxMb * 1024 * 1024)
       return setError(
-        new Error(`Ukuran PDF harus lebih dari 0 dan maksimal ${maxMb} MB.`),
+        new Error(`The PDF must be larger than 0 and no more than ${maxMb} MB.`),
       )
     if (
       usedBytes - Number(replacing?.size_bytes || 0) + next.size >
       limits.total_project_mb * 1024 * 1024
     )
-      return setError(new Error('File ini melampaui batas penyimpanan proyek.'))
+      return setError(new Error('This file exceeds the project storage limit.'))
     const header = new TextDecoder().decode(
       await next.slice(0, 5).arrayBuffer(),
     )
     if (header !== '%PDF-')
       return setError(
-        new Error('Isi file tidak dikenali sebagai PDF. Pilih PDF yang valid.'),
+        new Error('The file contents are not a valid PDF. Choose another file.'),
       )
     setFile(next)
   }
@@ -76,7 +76,7 @@ export default function UploadPanel({
       if (failure.name === 'AbortError')
         setError(
           new Error(
-            'Pengunggahan dibatalkan. Muat ulang daftar sebelum mengunggah kembali.',
+            'Upload cancelled. Refresh the list before trying again.',
           ),
         )
       else setError(failure)
@@ -87,19 +87,19 @@ export default function UploadPanel({
 
   return (
     <form className="wf-upload wf-form" onSubmit={upload} aria-busy={busy}>
-      <h3>{replacing ? 'Ganti versi dokumen' : 'Unggah PDF'}</h3>
+      <h3>{replacing ? 'Replace document version' : 'Upload PDF'}</h3>
       {replacing && (
-        <p>Versi sebelumnya akan diarsipkan setelah unggahan berhasil.</p>
+        <p>The previous version will be archived after the upload succeeds.</p>
       )}
       <Feedback error={error} />
       {!allowed ? (
         <>
           <p role="alert">
-            PDF untuk jenis dokumen ini dinonaktifkan. Hubungi Admin untuk
-            pengaturan format.
+            PDF uploads for this document type are disabled. Contact an Admin
+            to update the format settings.
           </p>
           <button type="button" onClick={onCancel}>
-            Batal
+            Cancel
           </button>
         </>
       ) : (
@@ -116,15 +116,15 @@ export default function UploadPanel({
               setDragging(false)
               if (!busy) {
                 if (event.dataTransfer.files.length !== 1)
-                  setError(new Error('Unggah satu PDF setiap kali.'))
+                  setError(new Error('Upload one PDF at a time.'))
                 else void choose(event.dataTransfer.files[0])
               }
             }}
           >
             <label htmlFor={inputId}>
-              {file ? file.name : 'Pilih PDF atau tarik file ke sini'}
+              {file ? file.name : 'Choose a PDF or drop it here'}
             </label>
-            <p>{file ? fileSize(file.size) : `PDF · Maksimal ${maxMb} MB`}</p>
+            <p>{file ? fileSize(file.size) : `PDF · Max ${maxMb} MB`}</p>
             <input
               ref={input}
               id={inputId}
@@ -135,10 +135,10 @@ export default function UploadPanel({
             />
           </div>
           <p className="wf-muted">
-            Terpakai {fileSize(usedBytes)} dari {limits.total_project_mb} MB
-            untuk seluruh proyek.
+            {fileSize(usedBytes)} of {limits.total_project_mb} MB used across the
+            project.
           </p>
-          {busy && <p role="status">Mengunggah {file?.name}…</p>}
+          {busy && <p role="status">Uploading {file?.name}…</p>}
           <div className="wf-actions">
             <button
               className="wf-button wf-primary"
@@ -146,18 +146,18 @@ export default function UploadPanel({
               type="submit"
             >
               {busy
-                ? 'Mengunggah…'
+                ? 'Uploading…'
                 : replacing
-                  ? 'Unggah versi baru'
-                  : 'Unggah dokumen'}
+                  ? 'Upload new version'
+                  : 'Upload document'}
             </button>
             {busy ? (
               <button type="button" onClick={() => controller.current?.abort()}>
-                Batalkan unggahan
+                Cancel upload
               </button>
             ) : (
               <button type="button" onClick={onCancel}>
-                Batal
+                Cancel
               </button>
             )}
           </div>
