@@ -21,7 +21,8 @@ Halaman dan cara mencoba tersedia di [panduan frontend](../frontend/README.md). 
 | `GET /advisor/groups/:projectId`                      | Detail workflow, `capabilities`, checklist, dan batas upload                      |
 | `POST /advisor/stages/:submissionId/approve`          | Persetujuan Advisor yang ditugaskan atau Admin                                    |
 | `POST /advisor/stages/:submissionId/request-revision` | Revisi dengan `note` wajib                                                        |
-| `POST /advisor/stages/:submissionId/comments`         | Komentar form                                                                     |
+| `POST /advisor/stages/:submissionId/comments`         | Komentar form; multipart `file` opsional untuk PDF, image, DOC/DOCX, atau TXT     |
+| `GET /advisor/comments/:id/file`                      | Attachment komentar melalui endpoint berizin                                      |
 
 Form 1 sampai 4 memerlukan setidaknya satu PDF aktif. Required documents are resolved from the project's period configuration, so Form 6 can require a Group Report plus one Individual Report per member. Missing documents produce `409 DOCUMENTS_INCOMPLETE`. Archived or infected files never satisfy a checklist.
 
@@ -32,6 +33,8 @@ Setelah setiap form dikirim, setiap mahasiswa mengisi peer review untuk masing-m
 `max_pdfs_per_form` applies to generic form uploads. Typed checklists use one active file per type, or one per member for Individual Reports. A member cannot edit or submit group forms, upload group documents, or replace another member's report. Duplicate files without replacement return `409 DOCUMENT_ALREADY_EXISTS`. Admin size limits, the 100 MB hard upload limit, and total project quota still apply.
 
 Setiap stage detail sekarang memuat `checklist: { items, complete, completed_count, required_count }`. `upload_limits` memuat `max_pdfs_per_form`, `total_project_mb`, `max_upload_mb`, dan `document_limits`. Frontend tidak perlu mengakses pengaturan Admin untuk menampilkan batas yang berlaku.
+
+Komentar Advisor dapat menyertakan satu attachment sampai 20 MB. Server memvalidasi extension, MIME type, dan magic bytes untuk PDF/image; metadata disimpan bersama komentar dan file hanya dapat dibaca oleh anggota proyek, Advisor/Admin yang berwenang. Di dashboard Advisor, area keputusan, komentar, dan revision request ditempatkan sebagai panel lebar di bawah detail form.
 
 ## Menjalankan secara lokal
 

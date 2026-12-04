@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatWibDate } from '../admin/wib.js'
+import { apiBlob } from '../api.js'
 import { getStageActivity } from './activity.js'
 import { statusLabels } from './labels.js'
 
@@ -117,7 +119,46 @@ function ActivityCard({ type, item }) {
       {(isComment || item.note) && (
         <p>{isComment ? item.body : item.note}</p>
       )}
+      {isComment && item.attachment && (
+        <CommentAttachment comment={item} />
+      )}
     </article>
+  )
+}
+
+function CommentAttachment({ comment }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function openAttachment() {
+    setBusy(true)
+    setError('')
+    try {
+      const blob = await apiBlob(`/advisor/comments/${comment.id}/file`)
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.target = '_blank'
+      anchor.rel = 'noopener noreferrer'
+      anchor.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } catch (failure) {
+      setError(failure.message || 'Attachment could not be opened.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="wf-comment-attachment">
+      <span>
+        Attachment: <strong>{comment.attachment.original_name}</strong>
+      </span>
+      <button type="button" onClick={() => void openAttachment()} disabled={busy}>
+        {busy ? 'Opening…' : 'View attachment'}
+      </button>
+      {error && <span className="wf-danger">{error}</span>}
+    </div>
   )
 }
 

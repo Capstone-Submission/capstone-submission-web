@@ -25,3 +25,15 @@ test('student UI keeps member upload and form editing boundaries visible', async
   assert.match(documents, /item\.doc_type === 'individual_report'/)
   assert.match(css, /@media \(max-width: 599px\)/)
 })
+
+test('advisor review keeps comment attachments and decisions in the wide bottom area', async () => {
+  const [review, css] = await Promise.all([
+    readFile(new URL('../src/workflow/AdvisorReview.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../src/workflow/workflow.css', import.meta.url), 'utf8'),
+  ])
+  assert.match(review, /FormData\(\)/)
+  assert.match(review, /accept="\.pdf,\.png,\.jpg/)
+  assert.match(review, /wf-review-bottom/)
+  assert.match(css, /\.wf-review-bottom \{/)
+  assert.match(css, /\.wf-comment-attachment \{/)
+})
