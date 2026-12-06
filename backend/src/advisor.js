@@ -11,6 +11,11 @@ import { STAGE_ACTION, transitionStage } from './stage-engine.js'
 import { listProjectGroups, loadProjectWorkflowDetail } from './group-details.js'
 import { loadGroupPeerReviewSummary } from './peer-review.js'
 import { idSchema, pageResponse, paginationShape, parse } from './validation.js'
+import {
+  createCommentUploadMiddleware,
+  discardCommentAttachment,
+  prepareCommentAttachment,
+} from './comment-attachments.js'
 
 const groupsQuerySchema = z.strictObject({
   ...paginationShape,
@@ -33,6 +38,30 @@ const requestRevisionSchema = z.strictObject({
 const commentSchema = z.strictObject({
   body: z.string().trim().min(1).max(2000),
 })
+
+function commentResponse(row, authorName) {
+  const {
+    attachment_path: attachmentPath,
+    attachment_original_name: attachmentName,
+    attachment_mime_type: attachmentMime,
+    attachment_size_bytes: attachmentSize,
+    ...safeRow
+  } = row
+  const attachment = row.attachment_path
+    ? {
+        original_name: attachmentName,
+        mime_type: attachmentMime,
+        size_bytes: attachmentSize == null
+          ? null
+          : Number(attachmentSize),
+      }
+    : null
+  return {
+    ...safeRow,
+    author_name: authorName,
+    attachment,
+  }
+}
 
 const decisionSchema = z
   .strictObject({
@@ -60,6 +89,7 @@ async function resolveSubmissionTarget(db, stageSubmissionId) {
 
 export function advisorRouter({ pool, config }) {
   const router = Router()
+  const commentUpload = createCommentUploadMiddleware(config.uploadDir)
 
   router.use(requireRole(pool, config.jwtSecret, 'staff', 'super_admin'))
 
@@ -146,60 +176,124 @@ export function advisorRouter({ pool, config }) {
 
   router.post(
     '/stages/:stageSubmissionId/comments',
+    commentUpload,
     async (request, response) => {
-      const stageSubmissionId = parse(idSchema, request.params.stageSubmissionId)
-      const input = parse(commentSchema, request.body)
-      const target = await resolveSubmissionTarget(pool, stageSubmissionId)
+      let attachment
+      try {
+        const stageSubmissionId = parse(idSchema, request.params.stageSubmissionId)
+        const input = parse(commentSchema, request.body)
+        const target = await resolveSubmissionTarget(pool, stageSubmissionId)
+        attachment = await prepareCommentAttachment(
+          request.file,
+          config.uploadDir,
+        )
+        const created = await transaction(pool, async (client) => {
+          const { capabilities } = await loadProjectAccess(
+            client,
+            request.user,
+            target.projectId,
+          )
+          if (!capabilities.comment) {
+            throw new HttpError(
+              403,
+              'FORBIDDEN',
+              'You cannot comment on this project.',
+            )
+          }
 
-      const { capabilities } = await loadProjectAccess(
-        pool,
-        request.user,
-        target.projectId,
-      )
-      if (!capabilities.comment) {
-        throw new HttpError(403, 'FORBIDDEN', 'You cannot comment on this project.')
+          const { rows } = await client.query(
+            `INSERT INTO comments (
+              project_id, stage_submission_id, user_id, body,
+              attachment_path, attachment_original_name, attachment_mime_type,
+              attachment_size_bytes, attachment_sha256
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            RETURNING id, project_id, stage_submission_id, user_id, body,
+              is_hidden, created_at, attachment_path, attachment_original_name,
+              attachment_mime_type, attachment_size_bytes`,
+            [
+              target.projectId,
+              target.submissionId,
+              request.user.id,
+              input.body,
+              attachment?.attachment_path || null,
+              attachment?.attachment_original_name || null,
+              attachment?.attachment_mime_type || null,
+              attachment?.attachment_size_bytes || null,
+              attachment?.attachment_sha256 || null,
+            ],
+          )
+          await audit(
+            client,
+            request.user.id,
+            'comments.created',
+            `projects/${target.projectId}`,
+            {
+              comment_id: rows[0].id,
+              stage_no: target.stageNo,
+              has_attachment: Boolean(attachment),
+            },
+          )
+          return rows[0]
+        })
+        response.status(201).json({
+          data: commentResponse(created, request.user.name),
+        })
+      } catch (error) {
+        await discardCommentAttachment(request.file)
+        throw error
       }
-
-      const { rows } = await pool.query(
-        `INSERT INTO comments (project_id, stage_submission_id, user_id, body)
-        VALUES ($1, $2, $3, $4)
-        RETURNING id, project_id, stage_submission_id, user_id, body, is_hidden, created_at`,
-        [target.projectId, target.submissionId, request.user.id, input.body],
-      )
-      await audit(
-        pool,
-        request.user.id,
-        'comments.created',
-        `projects/${target.projectId}`,
-        { comment_id: rows[0].id, stage_no: target.stageNo },
-      )
-      response.status(201).json({
-        data: { ...rows[0], author_name: request.user.name },
-      })
     },
   )
 
   router.post(
     '/groups/:projectId/comments',
     requireProjectAccess(pool, config.jwtSecret, 'comment'),
+    commentUpload,
     async (request, response) => {
-      const input = parse(commentSchema, request.body)
-      const { rows } = await pool.query(
-        `INSERT INTO comments (project_id, user_id, body)
-        VALUES ($1, $2, $3)
-        RETURNING id, project_id, stage_submission_id, user_id, body, is_hidden, created_at`,
-        [request.project.id, request.user.id, input.body],
-      )
-      await audit(
-        pool,
-        request.user.id,
-        'comments.created',
-        `projects/${request.project.id}`,
-        { comment_id: rows[0].id },
-      )
-      response.status(201).json({
-        data: { ...rows[0], author_name: request.user.name },
-      })
+      let attachment
+      try {
+        const input = parse(commentSchema, request.body)
+        attachment = await prepareCommentAttachment(
+          request.file,
+          config.uploadDir,
+        )
+        const created = await transaction(pool, async (client) => {
+          const { rows } = await client.query(
+            `INSERT INTO comments (
+              project_id, user_id, body,
+              attachment_path, attachment_original_name, attachment_mime_type,
+              attachment_size_bytes, attachment_sha256
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            RETURNING id, project_id, stage_submission_id, user_id, body,
+              is_hidden, created_at, attachment_path, attachment_original_name,
+              attachment_mime_type, attachment_size_bytes`,
+            [
+              request.project.id,
+              request.user.id,
+              input.body,
+              attachment?.attachment_path || null,
+              attachment?.attachment_original_name || null,
+              attachment?.attachment_mime_type || null,
+              attachment?.attachment_size_bytes || null,
+              attachment?.attachment_sha256 || null,
+            ],
+          )
+          await audit(
+            client,
+            request.user.id,
+            'comments.created',
+            `projects/${request.project.id}`,
+            { comment_id: rows[0].id, has_attachment: Boolean(attachment) },
+          )
+          return rows[0]
+        })
+        response.status(201).json({
+          data: commentResponse(created, request.user.name),
+        })
+      } catch (error) {
+        await discardCommentAttachment(request.file)
+        throw error
+      }
     },
   )
 

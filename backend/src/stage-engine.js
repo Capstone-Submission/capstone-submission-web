@@ -5,7 +5,7 @@ import { loadPeerReviewGateStates } from './peer-review.js'
 import { resolveRequiredDocuments } from './document-checklist.js'
 
 /*
- * Stage engine: the single place for the rules of the 5 sequential forms.
+ * Stage engine: the single place for the rules of the configured sequential forms.
  *
  * Rules
  * - A form is unlocked only when the previous ACTIVE form is approved. Inactive forms

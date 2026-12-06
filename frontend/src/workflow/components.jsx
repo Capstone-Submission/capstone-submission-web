@@ -1,12 +1,14 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatWibDate } from '../admin/wib.js'
+import { apiBlob } from '../api.js'
 import { getStageActivity } from './activity.js'
 import { statusLabels } from './labels.js'
 
 const activityRoleLabels = {
-  student: 'Mahasiswa',
+  student: 'Student',
   staff: 'Advisor',
-  super_admin: 'Admin',
+  super_admin: 'Super Admin',
 }
 
 export function Status({ value }) {
@@ -30,10 +32,10 @@ export function Feedback({ error, message, retry }) {
       ))}
       {retry && (
         <button type="button" onClick={retry}>
-          Coba lagi
+          Try again
         </button>
       )}
-      {error?.status === 401 && <Link to="/login">Log in kembali</Link>}
+      {error?.status === 401 && <Link to="/login">Log in again</Link>}
     </div>
   )
 }
@@ -49,28 +51,26 @@ export function Deadline({ stage }) {
     >
       <span>
         Soft deadline
-        {stage.deadline_source === 'extension' ? ' (diperpanjang)' : ''}
+        {stage.deadline_source === 'extension' ? ' (extended)' : ''}
       </span>
       <strong>{formatWibDate(stage.deadline)}</strong>
       {stage.hard_deadline && (
         <>
           <span style={{ marginTop: '6px', display: 'block' }}>
-            Hard deadline (tutup upload)
-            {stage.hard_deadline_source === 'extension' ? ' (diperpanjang)' : ''}
+            Hard deadline (upload cutoff)
+            {stage.hard_deadline_source === 'extension' ? ' (extended)' : ''}
           </span>
           <strong>{formatWibDate(stage.hard_deadline)}</strong>
         </>
       )}
       {closedPending ? (
-        <p>Lewat hard deadline · Pengunggahan dan pengiriman form ditutup.</p>
+        <p>Past hard deadline · Uploads and form submission are closed.</p>
       ) : stage.past_hard_deadline && stage.status === 'submitted' ? (
-        <p>Form telah dikirim · Batas edit/unggah (hard deadline) telah lewat.</p>
+        <p>Submitted · Edit and upload window (hard deadline) has closed.</p>
       ) : stage.penalty?.applied ? (
-        <p>Pengumpulan terlambat · Penalti {stage.penalty.percent}%</p>
+        <p>Submitted late · {stage.penalty.percent}% penalty</p>
       ) : stage.penalty?.projected ? (
-        <p>
-          Lewat soft deadline · Penalti pengumpulan {stage.penalty.percent}%
-        </p>
+        <p>Past soft deadline · {stage.penalty.percent}% submission penalty</p>
       ) : null}
     </div>
   )
@@ -79,8 +79,8 @@ export function Deadline({ stage }) {
 export function ProjectTeam({ project }) {
   return (
     <section className="wf-panel" aria-labelledby="team-heading">
-      <h2 id="team-heading">Tim proyek</h2>
-      <p className="wf-muted">{project.team_name || 'Nama tim belum diisi'}</p>
+      <h2 id="team-heading">Project team</h2>
+      <p className="wf-muted">{project.team_name || 'Team name not set'}</p>
       <ul className="wf-team">
         {project.members.map((member) => (
           <li key={member.member_id}>
@@ -88,20 +88,20 @@ export function ProjectTeam({ project }) {
               <strong>{member.name}</strong>
               <span>
                 {member.student_staff_id} ·{' '}
-                {member.study_program?.name || 'Program studi belum diisi'}
+                {member.study_program?.name || 'Study program not set'}
               </span>
             </div>
-            {member.is_leader && <span className="wf-role">Ketua</span>}
+            {member.is_leader && <span className="wf-role">Leader</span>}
           </li>
         ))}
       </ul>
       <dl className="wf-meta">
         <div>
           <dt>Advisor</dt>
-          <dd>{project.advisor?.name || 'Belum ditentukan'}</dd>
+          <dd>{project.advisor?.name || 'Not assigned'}</dd>
         </div>
         <div>
-          <dt>Tahun ajaran</dt>
+          <dt>Academic year</dt>
           <dd>{project.period.academic_year}</dd>
         </div>
       </dl>
@@ -137,7 +137,46 @@ function ActivityCard({ type, item }) {
       {(isComment || item.note) && (
         <p>{isComment ? item.body : item.note}</p>
       )}
+      {isComment && item.attachment && (
+        <CommentAttachment comment={item} />
+      )}
     </article>
+  )
+}
+
+function CommentAttachment({ comment }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function openAttachment() {
+    setBusy(true)
+    setError('')
+    try {
+      const blob = await apiBlob(`/advisor/comments/${comment.id}/file`)
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.target = '_blank'
+      anchor.rel = 'noopener noreferrer'
+      anchor.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } catch (failure) {
+      setError(failure.message || 'Attachment could not be opened.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="wf-comment-attachment">
+      <span>
+        Attachment: <strong>{comment.attachment.original_name}</strong>
+      </span>
+      <button type="button" onClick={() => void openAttachment()} disabled={busy}>
+        {busy ? 'Opening…' : 'View attachment'}
+      </button>
+      {error && <span className="wf-danger">{error}</span>}
+    </div>
   )
 }
 
@@ -145,9 +184,9 @@ export function StageActivity({ stage }) {
   const activity = getStageActivity(stage)
   return (
     <section className="wf-panel">
-      <h2>Catatan dan riwayat</h2>
+      <h2>Notes and history</h2>
       {stage.comments.length === 0 && stage.history.length === 0 ? (
-        <p className="wf-muted">Belum ada aktivitas pada form ini.</p>
+        <p className="wf-muted">No activity on this form yet.</p>
       ) : null}
       {activity.map(({ type, item }) => (
         <ActivityCard

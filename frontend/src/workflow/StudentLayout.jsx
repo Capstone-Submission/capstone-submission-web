@@ -15,25 +15,25 @@ export default function StudentLayout() {
   if (project.error?.status === 404)
     return (
       <section className="wf-page">
-        <h1>Proyek belum tersedia</h1>
+        <h1>No project assigned</h1>
         <p>
-          Akunmu belum terdaftar dalam kelompok capstone. Hubungi Super Admin
-          untuk penempatan kelompok.
+          Your account is not assigned to a capstone team. Contact the Super
+          Admin to be added to a team.
         </p>
-        <Link to="/">Kembali ke katalog</Link>
+        <Link to="/">Back to catalog</Link>
       </section>
     )
   if (project.error || workflow.error)
     return <Feedback error={project.error || workflow.error} retry={reload} />
   if (!project.payload || !workflow.payload)
-    return <p role="status">Memuat proyek dan lima form…</p>
+    return <p role="status">Loading your project and forms…</p>
   return (
     <div className="wf-page">
-      <nav className="wf-navigation" aria-label="Menu Student">
+      <nav className="wf-navigation" aria-label="Student menu">
         <NavLink to="/student" end>
           Dashboard
         </NavLink>
-        <NavLink to="/student/statement-letter">Surat pernyataan</NavLink>
+        <NavLink to="/student/statement-letter">Statement letter</NavLink>
       </nav>
       <Outlet
         context={{

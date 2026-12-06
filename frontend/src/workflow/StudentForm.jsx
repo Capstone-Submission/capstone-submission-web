@@ -12,6 +12,10 @@ import {
 import DocumentList from './DocumentList.jsx'
 
 function FormEditor({ project, workflow, stage, reload }) {
+  const isLeader = project.my_membership.is_leader
+  const description =
+    stageDescriptions[stage.stage_no] ||
+    'Complete the documents configured for this period.'
   const [teamName, setTeamName] = useState(project.team_name || '')
   const [overview, setOverview] = useState(project.overview || '')
   const [summary, setSummary] = useState(stage.data.summary || '')
@@ -58,7 +62,7 @@ function FormEditor({ project, workflow, stage, reload }) {
         method: 'PUT',
         body,
       })
-      setMessage('Draft tersimpan.')
+      setMessage('Draft saved.')
       reload()
     } catch (failure) {
       setError(failure)
@@ -96,7 +100,7 @@ function FormEditor({ project, workflow, stage, reload }) {
       anchor.click()
       anchor.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      setMessage(`Template Form ${stage.stage_no} berhasil diunduh.`)
+      setMessage(`Form ${stage.stage_no} template downloaded.`)
     } catch (failure) {
       setError(failure)
     } finally {
@@ -108,7 +112,7 @@ function FormEditor({ project, workflow, stage, reload }) {
     <>
       <title>{`Form ${stage.stage_no} | President University`}</title>
       <Link className="wf-back" to="/student">
-        Kembali ke dashboard
+        Back to dashboard
       </Link>
       <header className="wf-heading">
         <p className="wf-eyebrow">
@@ -121,7 +125,7 @@ function FormEditor({ project, workflow, stage, reload }) {
           </h1>
           <Status value={stage.status} />
         </div>
-        <p>{stageDescriptions[stage.stage_no]}</p>
+        <p>{description}</p>
       </header>
       <Feedback error={error} message={message} />
       {stage.locked && (
@@ -135,43 +139,51 @@ function FormEditor({ project, workflow, stage, reload }) {
         stage.status !== 'submitted' && (
           <div className="wf-feedback is-error" role="alert">
             <p>
-              Hard deadline telah lewat ({formatWibDate(stage.hard_deadline)}).
-              Pengunggahan dokumen dan pengumpulan form telah ditutup. Hubungi
-              Admin untuk perpanjangan deadline jika diperlukan.
+              The hard deadline has passed ({formatWibDate(stage.hard_deadline)}
+              ). Document uploads and form submissions are closed. Contact an
+              Admin if a deadline extension is needed.
             </p>
           </div>
         )}
       <section className="wf-panel wf-template-panel">
         <div className="wf-title-row">
-          <h2>Template Form {stage.stage_no}</h2>
-          <button
-            className="wf-button wf-primary"
-            type="button"
-            onClick={downloadTemplate}
-            disabled={templateBusy}
-          >
-            {templateBusy ? 'Mengunduh…' : 'Unduh template DOCX'}
-          </button>
+          <h2>
+            {stage.stage_no <= 5
+              ? `Form ${stage.stage_no} template`
+              : 'Form requirements'}
+          </h2>
+          {stage.stage_no <= 5 && (
+            <button
+              className="wf-button wf-primary"
+              type="button"
+              onClick={downloadTemplate}
+              disabled={templateBusy}
+            >
+              {templateBusy ? 'Downloading…' : 'Download DOCX template'}
+            </button>
+          )}
         </div>
-        <p>{stageDescriptions[stage.stage_no]}</p>
+        <p>{description}</p>
         <p className="wf-muted">
-          Lengkapi template secara offline, simpan atau ekspor menjadi PDF, lalu
-          unggah pada bagian dokumen form di bawah.
+          Complete the template offline, save or export it as a PDF, then upload
+          it in the document section below.
           {stage.stage_no === 5 &&
-            ' Pastikan seluruh jenis dokumen pada checklist Form 5 juga terpenuhi.'}
+            ' Make sure every configured Form 5 document is also complete.'}
+          {stage.stage_no === 6 &&
+            ' Upload the Group Report and Individual Reports shown in the checklist.'}
         </p>
       </section>
       <div className="wf-form-grid">
         <div className="wf-main-column">
           <section className="wf-panel">
-            <h2>Isi form</h2>
+            <h2>Form details</h2>
             <form className="wf-form" onSubmit={save}>
               <fieldset disabled={!stage.can_edit || busy}>
                 <legend className="sr-only">Draft Form {stage.stage_no}</legend>
                 {stage.stage_no === 1 && (
                   <>
                     <label>
-                      Nama tim
+                      Team name
                       <input
                         value={teamName}
                         required
@@ -180,7 +192,7 @@ function FormEditor({ project, workflow, stage, reload }) {
                       />
                     </label>
                     <label>
-                      Ringkasan proyek
+                      Project overview
                       <textarea
                         required
                         rows={5}
@@ -192,19 +204,19 @@ function FormEditor({ project, workflow, stage, reload }) {
                   </>
                 )}
                 <label>
-                  Catatan form
+                  Form notes
                   <textarea
                     rows={4}
                     maxLength={5000}
                     value={summary}
                     onChange={(event) => setSummary(event.target.value)}
-                    placeholder="Jelaskan isi dokumen atau perkembangan proyek."
+                    placeholder="Summarize the document or project progress."
                   />
                 </label>
                 {stage.stage_no === 4 && (
                   <>
                     <label>
-                      Tautan video Form 4
+                      Form 4 video URL
                       <input
                         type="url"
                         maxLength={500}
@@ -214,7 +226,7 @@ function FormEditor({ project, workflow, stage, reload }) {
                       />
                     </label>
                     <label>
-                      Tautan YouTube
+                      YouTube URL
                       <input
                         type="url"
                         maxLength={500}
@@ -227,7 +239,7 @@ function FormEditor({ project, workflow, stage, reload }) {
                 )}
                 {stage.stage_no === 5 && (
                   <label>
-                    Tautan GitHub / Source Code (wajib sebelum kirim Form 5)
+                    GitHub / Source Code URL (required before submitting Form 5)
                     <input
                       type="url"
                       maxLength={500}
@@ -241,7 +253,7 @@ function FormEditor({ project, workflow, stage, reload }) {
               {stage.stage_no === 5 &&
                 /^https?:\/\//i.test(project.github_url || '') && (
                   <p className="wf-muted">
-                    Repositori tersimpan:{' '}
+                    Saved repository:{' '}
                     <a
                       href={project.github_url}
                       target="_blank"
@@ -258,11 +270,11 @@ function FormEditor({ project, workflow, stage, reload }) {
                     type="submit"
                     disabled={busy || !dirty}
                   >
-                    {busy ? 'Menyimpan…' : 'Simpan draft'}
+                    {busy ? 'Saving…' : 'Save draft'}
                   </button>
                   {dirty && (
                     <span className="wf-muted">
-                      Ada perubahan yang belum disimpan.
+                      You have unsaved changes.
                     </span>
                   )}
                 </div>
@@ -273,23 +285,35 @@ function FormEditor({ project, workflow, stage, reload }) {
             stage={{ ...stage, my_member_id: project.my_membership.member_id }}
             limits={workflow.upload_limits}
             usedBytes={usedBytes}
-            canEdit={Boolean(stage.can_upload ?? stage.can_edit) && !busy && !dirty}
+            canEdit={
+              Boolean(stage.can_upload ?? stage.can_edit) && !busy && !dirty
+            }
+            isLeader={isLeader}
+            canUploadOwnReport={
+              !isLeader &&
+              stage.required_documents?.includes('individual_report') &&
+              !stage.locked &&
+              stage.status !== 'approved' &&
+              !stage.past_hard_deadline &&
+              !busy &&
+              !dirty
+            }
             onUploaded={reload}
           />
           {dirty && (
             <p className="wf-muted">
-              Simpan draft terlebih dahulu untuk mengunggah atau mengirim form.
+              Save the draft before uploading or submitting this form.
             </p>
           )}
           <StageActivity stage={stage} />
         </div>
         <aside>
           <section className="wf-panel">
-            <h2>Pengumpulan</h2>
+            <h2>Submission</h2>
             <Deadline stage={stage} />
             <p className="wf-muted">
               {stage.checklist.completed_count}/{stage.checklist.required_count}{' '}
-              dokumen wajib lengkap.
+              required documents complete.
             </p>
             {(!stage.checklist.complete ||
               (stage.stage_no === 5 &&
@@ -302,25 +326,25 @@ function FormEditor({ project, workflow, stage, reload }) {
                       {workflow.upload_limits?.document_limits?.[item.doc_type]
                         ?.label ||
                         documentLabels[item.doc_type] ||
-                        `PDF Form ${stage.stage_no}`}
+                        `Form ${stage.stage_no} PDF`}
                       {item.member_name ? ` (${item.member_name})` : ''}
                     </li>
                   ))}
                 {stage.stage_no === 5 &&
                   !/^https?:\/\//i.test(project.github_url || '') && (
                     <li key="github_url">
-                      Tautan GitHub / Source Code (simpan di draft Form 5)
+                      GitHub / Source Code URL (save in Form 5 details)
                     </li>
                   )}
               </ul>
             )}
-            {!project.my_membership.is_leader && (
-              <p>Hanya ketua kelompok yang dapat mengirim form.</p>
+            {!isLeader && (
+              <p>Only the group leader can edit or submit group forms.</p>
             )}
             {stage.status === 'submitted' ? (
-              <p>Form telah dikirim dan sedang menunggu keputusan Advisor.</p>
+              <p>This form was submitted and is awaiting an Advisor decision.</p>
             ) : stage.status === 'approved' ? (
-              <p>Form sudah disetujui. Dokumen dapat dibaca kembali.</p>
+              <p>This form is approved. Documents remain available to view.</p>
             ) : null}
             {project.my_membership.is_leader && stage.can_submit && (
               <>
@@ -337,19 +361,19 @@ function FormEditor({ project, workflow, stage, reload }) {
                     }
                     onClick={() => setConfirming(true)}
                   >
-                    Kirim ke Advisor
+                    Submit to Advisor
                   </button>
                 ) : (
                   <form className="wf-form wf-confirm" onSubmit={submit}>
                     <p>
-                      Kirim Form {stage.stage_no} untuk direview
+                      Submit Form {stage.stage_no} for review
                       {stage.penalty.projected
                         ? ` dengan penalti ${stage.penalty.percent}%`
                         : ''}
                       ?
                     </p>
                     <label>
-                      Catatan untuk Advisor (opsional)
+                      Note for Advisor (optional)
                       <textarea
                         rows={3}
                         maxLength={2000}
@@ -363,14 +387,14 @@ function FormEditor({ project, workflow, stage, reload }) {
                         disabled={busy}
                         type="submit"
                       >
-                        {busy ? 'Mengirim…' : 'Konfirmasi kirim'}
+                        {busy ? 'Submitting…' : 'Confirm submission'}
                       </button>
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => setConfirming(false)}
                       >
-                        Batal
+                        Cancel
                       </button>
                     </div>
                   </form>
@@ -379,12 +403,12 @@ function FormEditor({ project, workflow, stage, reload }) {
             )}
           </section>
           <section className="wf-panel">
-            <h2>Surat pernyataan</h2>
+            <h2>Statement letter</h2>
             <p>
-              Buat PDF berisi data proyek dan anggota, lalu cetak untuk
-              ditandatangani.
+              Create a PDF with project and member details, then print it for
+              signatures.
             </p>
-            <Link to="/student/statement-letter">Buka generator surat</Link>
+          <Link to="/student/statement-letter">Open statement generator</Link>
           </section>
         </aside>
       </div>
@@ -401,8 +425,8 @@ export default function StudentForm() {
   if (!stage)
     return (
       <section>
-        <h1>Form tidak ditemukan</h1>
-        <Link to="/student">Kembali ke dashboard</Link>
+        <h1>Form not found</h1>
+        <Link to="/student">Back to dashboard</Link>
       </section>
     )
   return <FormEditor key={stage.stage_no} {...context} stage={stage} />

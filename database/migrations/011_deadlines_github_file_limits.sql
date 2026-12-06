@@ -1,4 +1,4 @@
--- 010: soft/hard deadlines (1-week default hard cutoff), project GitHub URL,
+-- 011: soft/hard deadlines (1-week default hard cutoff), project GitHub URL,
 -- and extensible document-limit labels support.
 
 ALTER TABLE form_stages

@@ -115,32 +115,32 @@ export default function PdfViewer({ document: file, onClose }) {
       <header className="wf-pdf-heading">
         <div>
           <span className="wf-eyebrow">PDF viewer</span>
-          <h2 id={titleId}>{file.original_name || 'Dokumen PDF'}</h2>
+          <h2 id={titleId}>{file.original_name || 'PDF document'}</h2>
         </div>
         <button type="button" onClick={onClose}>
-          Tutup
+          Close
         </button>
       </header>
       <Feedback error={error} retry={() => setAttempt((value) => value + 1)} />
-      {!loaded && !error && <p role="status">Mengambil PDF…</p>}
+      {!loaded && !error && <p role="status">Loading PDF…</p>}
       {loaded && (
-        <div className="wf-pdf-toolbar" aria-label="Kontrol PDF">
+        <div className="wf-pdf-toolbar" aria-label="PDF controls">
           <button
             type="button"
             disabled={pageNo <= 1}
             onClick={() => setPageNo((value) => value - 1)}
           >
-            Sebelumnya
+            Previous
           </button>
           <span aria-live="polite">
-            Halaman {pageNo} / {loaded.pdf.numPages}
+            Page {pageNo} / {loaded.pdf.numPages}
           </span>
           <button
             type="button"
             disabled={pageNo >= loaded.pdf.numPages}
             onClick={() => setPageNo((value) => value + 1)}
           >
-            Berikutnya
+            Next
           </button>
           <label>
             Zoom{' '}
@@ -159,7 +159,7 @@ export default function PdfViewer({ document: file, onClose }) {
             href={loaded.url}
             download={file.original_name || 'document.pdf'}
           >
-            Unduh PDF
+            Download PDF
           </a>
         </div>
       )}
@@ -168,20 +168,20 @@ export default function PdfViewer({ document: file, onClose }) {
         className="wf-pdf-canvas"
         tabIndex={0}
         role="region"
-        aria-label="Halaman PDF, gunakan tombol panah untuk menggulir"
+        aria-label="PDF page, use arrow keys to scroll"
         aria-busy={!!loaded && rendered !== renderKey}
       >
         {loaded && rendered !== renderKey && !error && (
-          <p role="status">Merender halaman…</p>
+          <p role="status">Rendering page…</p>
         )}
         <canvas
           ref={canvas}
-          aria-label={`Pratinjau PDF halaman ${pageNo}. Teks halaman tersedia di bawah.`}
+          aria-label={`PDF page ${pageNo} preview. Page text is available below.`}
         />
       </div>
       {text && (
         <details className="wf-pdf-text">
-          <summary>Teks halaman {pageNo}</summary>
+          <summary>Text for page {pageNo}</summary>
           <p>{text}</p>
         </details>
       )}

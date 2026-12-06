@@ -40,7 +40,7 @@ Katalog Public menampilkan enam proyek terbit. Dua proyek lainnya dipakai untuk 
 - Kategori meliputi AI, Cyber Security, IoT, dan Health Care.
 - Program studi meliputi Informatika dan Sistem Informasi.
 - Periode meliputi tahun ajaran 2025/2026 dan 2026/2027.
-- Tahap formulir meliputi Form 1 sampai Form 5.
+- Tahap formulir default meliputi Form 1 sampai Form 5; Form 6 dapat ditambahkan dan dikonfigurasi per periode oleh Admin.
 
 ID numerik mengikuti database setempat. Gunakan respons seed atau endpoint master data untuk mendapatkan ID yang akan dipakai dalam request.
 
@@ -64,7 +64,7 @@ Buka `http://localhost:5173/login`, kemudian masukkan akun demo dengan password 
 
 Untuk mencoba upload mulai dari Form 1, gunakan `DUMMY-STUDENT-7`, ketua proyek Demo Security. Advisor kelompok ini adalah `DUMMY-STAFF-1`. `DUMMY-STUDENT-1` sampai `DUMMY-STUDENT-8` menjadi ketua delapan proyek sesuai urutan tabel di atas. `DUMMY-STUDENT-10` menjadi anggota tambahan Sensor Kualitas Udara Ruang, sementara `DUMMY-STUDENT-11` menjadi anggota tambahan proyek Demo Review untuk mencoba peer review bersama `DUMMY-STUDENT-8`. `DUMMY-STUDENT-9` belum ditempatkan pada kelompok pada seed baru.
 
-Seed tidak mengunggah file PDF fisik. Dokumen pengujian harus diunggah melalui halaman form. Form 5 menampilkan sepuluh jenis dokumen, dengan Individual Report untuk setiap anggota. Data lama yang sudah ada tidak direset oleh seed.
+Seed tidak mengunggah file PDF fisik. Dokumen pengujian harus diunggah melalui halaman form. Form 5 menampilkan dokumen akhir yang dikonfigurasi, dan Form 6 dapat menampilkan Group Report serta Individual Report untuk setiap anggota. Data lama yang sudah ada tidak direset oleh seed.
 
 Untuk mencoba endpoint Admin melalui PowerShell, jalankan contoh berikut setelah backend aktif.
 

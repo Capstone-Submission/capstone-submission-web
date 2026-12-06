@@ -17,6 +17,7 @@ function ReviewActions({ stage, canReview, onDone }) {
   const [action, setAction] = useState('')
   const [note, setNote] = useState('')
   const [comment, setComment] = useState('')
+  const [commentFile, setCommentFile] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const reviewable =
@@ -28,12 +29,19 @@ function ReviewActions({ stage, canReview, onDone }) {
     setBusy(true)
     setError(null)
     try {
+      let payload = body
+      if (target === 'comments') {
+        payload = new FormData()
+        payload.append('body', body.body)
+        if (commentFile) payload.append('file', commentFile)
+      }
       await apiRequest(`/advisor/stages/${stage.submission_id}/${target}`, {
         method: 'POST',
-        body,
+        body: payload,
       })
       setAction('')
       setComment('')
+      setCommentFile(null)
       setNote('')
       onDone()
     } catch (failure) {
@@ -148,6 +156,31 @@ function ReviewActions({ stage, canReview, onDone }) {
               disabled={busy}
             />
           </label>
+          <label>
+            Lampiran (opsional)
+            <input
+              key={commentFile?.name || 'empty-comment-file'}
+              type="file"
+              accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.doc,.docx,application/pdf,image/png,image/jpeg,image/webp,text/plain,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              disabled={busy}
+              onChange={(event) => {
+                const file = event.target.files?.[0] || null
+                if (file && file.size > 20 * 1024 * 1024) {
+                  setError(new Error('Lampiran maksimal 20 MB.'))
+                  setCommentFile(null)
+                  return
+                }
+                setError(null)
+                setCommentFile(file)
+              }}
+            />
+            <span className="wf-muted">
+              PDF, image, DOC/DOCX, or TXT · maximum 20 MB
+            </span>
+          </label>
+          {commentFile && (
+            <p className="wf-muted">Selected: {commentFile.name}</p>
+          )}
           <button type="submit" disabled={busy || !comment.trim()}>
             Kirim komentar
           </button>
@@ -283,64 +316,70 @@ export default function AdvisorReview() {
         ))}
       </nav>
       {stage ? (
-        <div className="wf-form-grid">
-          <div className="wf-main-column">
-            <section className="wf-panel">
-              <div className="wf-title-row">
-                <h2>
-                  Form {stage.stage_no} ·{' '}
-                  {stage.name || stageTitles[stage.stage_no] || `Form ${stage.stage_no}`}
-                </h2>
-                <Status value={stage.status} />
-              </div>
-              <Deadline stage={stage} />
-              <h3>Catatan kelompok</h3>
-              <p className="wf-pre-wrap">
-                {stage.data.summary || 'Belum ada catatan.'}
-              </p>
-              {stage.stage_no === 4 && safeVideo && (
-                <a
-                  className="wf-button"
-                  href={safeVideo}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Buka video Form 4
-                </a>
-              )}
-              {stage.stage_no === 5 && safeGithub && (
-                <a
-                  className="wf-button"
-                  href={safeGithub}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Buka GitHub / Source Code
-                </a>
-              )}
-            </section>
-            <DocumentList
-              key={stage.stage_no}
-              stage={stage}
-              limits={upload_limits}
-            />
-            <StageActivity stage={stage} />
+        <>
+          <div className="wf-form-grid">
+            <div className="wf-main-column">
+              <section className="wf-panel">
+                <div className="wf-title-row">
+                  <h2>
+                    Form {stage.stage_no} ·{' '}
+                    {stage.name ||
+                      stageTitles[stage.stage_no] ||
+                      `Form ${stage.stage_no}`}
+                  </h2>
+                  <Status value={stage.status} />
+                </div>
+                <Deadline stage={stage} />
+                <h3>Catatan kelompok</h3>
+                <p className="wf-pre-wrap">
+                  {stage.data.summary || 'Belum ada catatan.'}
+                </p>
+                {stage.stage_no === 4 && safeVideo && (
+                  <a
+                    className="wf-button"
+                    href={safeVideo}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Buka video Form 4
+                  </a>
+                )}
+                {stage.stage_no === 5 && safeGithub && (
+                  <a
+                    className="wf-button"
+                    href={safeGithub}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Buka GitHub / Source Code
+                  </a>
+                )}
+              </section>
+              <DocumentList
+                key={stage.stage_no}
+                stage={stage}
+                limits={upload_limits}
+              />
+              <StageActivity stage={stage} />
+            </div>
+            <aside>
+              <ProjectTeam project={project} />
+            </aside>
           </div>
-          <aside>
+          <div className="wf-review-bottom">
             <ReviewActions
               key={stage.stage_no}
               stage={stage}
               canReview={capabilities.review}
               onDone={resource.reload}
             />
-            <ProjectTeam project={project} />
             <ChangeRequests
               requests={change_requests}
               canReview={capabilities.review}
               onDone={resource.reload}
             />
-          </aside>
-        </div>
+          </div>
+        </>
       ) : (
         <p>Belum ada form yang dikonfigurasi.</p>
       )}

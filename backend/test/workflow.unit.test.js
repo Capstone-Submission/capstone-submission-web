@@ -731,6 +731,30 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows, rowCount: rows.length })
     }
 
+    if (q.startsWith('INSERT INTO comments (')) {
+      const withStage = q.includes('stage_submission_id')
+      const row = {
+        id: nextId(),
+        project_id: String(params[0]),
+        stage_submission_id: withStage ? String(params[1]) : null,
+        user_id: String(params[withStage ? 2 : 1]),
+        body: params[withStage ? 3 : 2],
+        is_hidden: false,
+        created_at: new Date(),
+        attachment_path: params[withStage ? 4 : 3] || null,
+        attachment_original_name: params[withStage ? 5 : 4] || null,
+        attachment_mime_type: params[withStage ? 6 : 5] || null,
+        attachment_size_bytes: params[withStage ? 7 : 6] || null,
+      }
+      state.comments.push(row)
+      return Promise.resolve({ rows: [row], rowCount: 1 })
+    }
+
+    if (q.startsWith('SELECT id, project_id, attachment_path')) {
+      const comment = state.comments.find((item) => item.id === String(params[0]))
+      return Promise.resolve({ rows: comment ? [{ ...comment }] : [], rowCount: comment ? 1 : 0 })
+    }
+
     if (q.includes('FROM change_requests cr JOIN users req')) {
       const rows = state.changeRequests
         .filter((cr) => cr.project_id === String(params[0]))
@@ -1113,6 +1137,19 @@ async function uploadReq(stageNo, userId, filename, bytes, extra = {}) {
   return { status: res.status, body: text ? JSON.parse(text) : null }
 }
 
+async function advisorCommentReq(submissionId, userId, body, file = null) {
+  const form = new FormData()
+  form.append('body', body)
+  if (file) form.append('file', new Blob([file.bytes], { type: file.type }), file.name)
+  const res = await fetch(`${baseUrl}/advisor/stages/${submissionId}/comments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${sign(userId)}` },
+    body: form,
+  })
+  const text = await res.text()
+  return { status: res.status, headers: res.headers, body: text ? JSON.parse(text) : null }
+}
+
 test('student downloads the matching DOCX template for each form', async () => {
   for (const stageNo of [1, 2, 3, 4, 5]) {
     const response = await fetch(
@@ -1127,6 +1164,42 @@ test('student downloads the matching DOCX template for each form', async () => {
     const file = Buffer.from(await response.arrayBuffer())
     assert.equal(file.subarray(0, 2).toString(), 'PK')
   }
+})
+
+test('advisor comments accept an image attachment and authorized members can view it', async () => {
+  const submission = {
+    id: '900',
+    project_id: '10',
+    stage_id: '1',
+    status: 'draft',
+  }
+  pool.state.stageSubmissions.push(submission)
+  const pngHeader = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+  const created = await advisorCommentReq(submission.id, '2', 'Please review this diagram.', {
+    name: 'diagram.png',
+    type: 'image/png',
+    bytes: pngHeader,
+  })
+  assert.equal(created.status, 201)
+  assert.equal(created.body.data.attachment.original_name, 'diagram.png')
+  assert.equal(created.body.data.attachment.mime_type, 'image/png')
+
+  const commentId = created.body.data.id
+  const memberView = await fetch(`${baseUrl}/advisor/comments/${commentId}/file`, {
+    headers: { Authorization: `Bearer ${sign('5')}` },
+  })
+  assert.equal(memberView.status, 200)
+  assert.equal(memberView.headers.get('content-type'), 'image/png')
+  assert.deepEqual(Buffer.from(await memberView.arrayBuffer()), pngHeader)
+
+  const outsiderView = await fetch(`${baseUrl}/advisor/comments/${commentId}/file`, {
+    headers: { Authorization: `Bearer ${sign('6')}` },
+  })
+  assert.equal(outsiderView.status, 404)
+  await fs.rm(path.join(tempUploadDir, 'comment-attachments'), {
+    recursive: true,
+    force: true,
+  })
 })
 
 test('admin configures per-period form deadlines and student sees their period deadlines', async () => {
@@ -1204,7 +1277,7 @@ test('PDF upload validates %PDF header, enforces max 3 PDFs, versions replacemen
 
   // Replacing doc 1 archives previous version and increments version
   const firstDocId = pool.state.documents[0].id
-  const replaced = await uploadReq(1, '5', 'part-1-v2.pdf', validPdf, {
+  const replaced = await uploadReq(1, '4', 'part-1-v2.pdf', validPdf, {
     doc_type: 'form_1_doc_1',
     replace_document_id: firstDocId,
   })
@@ -1231,9 +1304,9 @@ test('PDF upload validates %PDF header, enforces max 3 PDFs, versions replacemen
   assert.deepEqual(downloadedBytes, validPdf)
 })
 
-test('student draft/submit, advisor review, admin extension, take-down, and change requests work end-to-end', async () => {
-  // Member can save draft, cannot submit
-  assert.equal((await jsonReq('PUT', '/student/stages/1', { data: { abstract: 'Ready' } }, '5')).status, 200)
+test('student leader/member access, advisor review, admin extension, take-down, and change requests work end-to-end', async () => {
+  // Members can view a form but cannot edit or submit the group form.
+  assert.equal((await jsonReq('PUT', '/student/stages/1', { data: { abstract: 'Ready' } }, '5')).status, 403)
   assert.equal((await jsonReq('POST', '/student/stages/1/submit', {}, '5')).status, 403)
   assert.equal(
     (
@@ -1340,6 +1413,7 @@ test('student draft/submit, advisor review, admin extension, take-down, and chan
       for (const type of types) assert.equal((await uploadReq(n, '4', `${type}.pdf`, validPdf, { doc_type: type })).status, 201)
       assert.equal((await uploadReq(n, '4', 'duplicate.pdf', validPdf, { doc_type: 'group_report' })).status, 409)
       assert.equal((await jsonReq('POST', `/student/stages/${n}/submit`, {}, '4')).body.error.code, 'DOCUMENTS_INCOMPLETE')
+      assert.equal((await uploadReq(n, '5', 'member-group.pdf', validPdf, { doc_type: 'group_report' })).status, 403)
       assert.equal((await uploadReq(n, '5', 'member-report.pdf', validPdf, { doc_type: 'individual_report' })).status, 201)
       const memberDoc = pool.state.documents.find((doc) => doc.member_id === '102')
       assert.equal(memberDoc.version, 1)
@@ -1728,6 +1802,8 @@ test('admin adds Form 6 with Group Report and Individual Report on one period wi
   assert.equal(p2Project.is_published, false)
 
   // Form 6: rejects unconfigured doc_type ('poster'), enforces Group Report + Individual Report per member
+  assert.equal((await jsonReq('PUT', '/student/stages/6', { data: { summary: 'Member edit' } }, '8')).status, 403)
+  assert.equal((await jsonReq('POST', '/student/stages/6/submit', {}, '8')).status, 403)
   assert.equal(
     (await uploadReq(6, '7', 'wrong.pdf', validPdf, { doc_type: 'poster' })).status,
     400,
@@ -1737,6 +1813,10 @@ test('admin adds Form 6 with Group Report and Individual Report on one period wi
   })
   assert.equal(groupUp.status, 201)
   assert.equal(groupUp.body.data.member_id, null)
+  assert.equal(
+    (await uploadReq(6, '8', 'member-group-report.pdf', validPdf, { doc_type: 'group_report' })).status,
+    403,
+  )
 
   // Duplicate group_report without replace_document_id fails 409
   assert.equal(

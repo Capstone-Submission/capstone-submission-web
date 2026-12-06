@@ -10,35 +10,35 @@ export default function StudentDashboard() {
   ).length
   return (
     <>
-      <title>Dashboard Student | President University</title>
+      <title>Student Dashboard | President University</title>
       <header className="wf-heading">
         <p className="wf-eyebrow">Capstone submission · Student</p>
         <h1>{project.title}</h1>
         <p>
           {project.my_membership.is_leader
-            ? 'Ketua kelompok'
-            : 'Anggota kelompok'}{' '}
-          · {project.team_name || 'Tim capstone'}
+            ? 'Group leader'
+            : 'Group member'}{' '}
+          · {project.team_name || 'Capstone team'}
         </p>
       </header>
       <div className="wf-progress">
         <div>
           <strong>
-            {approved} dari {workflow.stages.length} form disetujui
+            {approved} of {workflow.stages.length} forms approved
           </strong>
           <span>
-            Form berikutnya terbuka setelah persetujuan Advisor dan peer review
-            kelompok selesai.
+            The next form opens after Advisor approval and completed team peer
+            review.
           </span>
         </div>
         <progress
           value={approved}
           max={workflow.stages.length || 5}
-          aria-label="Form disetujui"
+          aria-label="Approved forms"
         />
       </div>
       <div className="wf-dashboard-grid">
-        <section className="wf-stage-list" aria-label="Lima form capstone">
+        <section className="wf-stage-list" aria-label="Capstone forms">
           {workflow.stages.map((stage) => (
             <div className="wf-stage-sequence" key={stage.stage_no}>
               <article className="wf-stage-card">
@@ -57,17 +57,17 @@ export default function StudentDashboard() {
                   <div className="wf-stage-bottom">
                     <span>
                       {stage.checklist.completed_count}/
-                      {stage.checklist.required_count} dokumen wajib lengkap
+                      {stage.checklist.required_count} required documents complete
                     </span>
                     <Link
                       className="wf-button"
                       to={`/student/forms/${stage.stage_no}`}
                     >
                       {stage.locked
-                        ? 'Lihat persyaratan'
+                        ? 'View requirements'
                         : stage.status === 'approved'
-                          ? 'Lihat form'
-                          : 'Buka form'}
+                          ? 'View form'
+                          : 'Open form'}
                     </Link>
                   </div>
                   {stage.locked && (
@@ -81,39 +81,37 @@ export default function StudentDashboard() {
                   aria-label={`Peer review setelah Form ${stage.stage_no}`}
                 >
                   <div className="wf-peer-review-step-heading">
-                    <span className="wf-step-label">
-                      Peer review · langkah berikutnya
-                    </span>
-                    <h3>Peer review setelah Form {stage.stage_no}</h3>
+                    <span className="wf-step-label">Peer review · next step</span>
+                    <h3>Peer review after Form {stage.stage_no}</h3>
                   </div>
                   <p>
                     {stage.stage_no < workflow.stages.length
-                      ? 'Setiap anggota menilai anggota kelompok lainnya sebelum form berikutnya dapat dibuka.'
-                      : 'Setiap anggota dapat menyelesaikan penilaian akhir untuk anggota kelompok lainnya.'}
+                      ? 'Each member rates the other team members before the next form can open.'
+                      : 'Each member can complete the final peer review for the other team members.'}
                   </p>
                   {!stage.peer_review_after?.required ? (
                     <p className="wf-peer-review-progress">
-                      Peer review tidak diperlukan untuk kelompok ini.
+                      Peer review is not required for this team.
                     </p>
                   ) : (
                     <>
                       <p className="wf-peer-review-progress">
                         {stage.peer_review_after.completed_reviewers}/
-                        {stage.peer_review_after.total_reviewers} anggota telah
-                        menyelesaikan peer review
-                        {stage.peer_review_after.complete ? ' · Selesai' : ''}
+                        {stage.peer_review_after.total_reviewers} members have
+                        completed peer review
+                        {stage.peer_review_after.complete ? ' · Complete' : ''}
                       </p>
                       <div className="wf-stage-bottom">
                         <span>
-                          Form telah dikirim; peer review dapat diisi.
+                          Form submitted; peer review is available.
                         </span>
                         <Link
                           className="wf-button wf-peer-review-button"
                           to={`/student/peer-review/${stage.stage_no}`}
                         >
                           {stage.peer_review_after.complete
-                            ? 'Lihat peer review'
-                            : 'Isi peer review'}
+                            ? 'View peer review'
+                            : 'Complete peer review'}
                         </Link>
                       </div>
                     </>
@@ -126,12 +124,12 @@ export default function StudentDashboard() {
         <aside>
           <ProjectTeam project={project} />
           <section className="wf-panel">
-            <h2>Sebelum mengumpulkan</h2>
+            <h2>Before submitting</h2>
             <p>
-              Anggota dapat menyimpan draft dan mengunggah dokumen. Hanya ketua
-              kelompok yang dapat mengirim form ke Advisor.
+              Group leaders edit and submit group forms. Members can view the
+              forms and upload only their own Individual Report.
             </p>
-            <Link to="/student/statement-letter">Buat surat pernyataan</Link>
+            <Link to="/student/statement-letter">Create statement letter</Link>
           </section>
           <StudentChanges
             project={project}
