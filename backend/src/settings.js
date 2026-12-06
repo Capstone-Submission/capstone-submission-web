@@ -309,6 +309,18 @@ export function settingsRouter(pool) {
           )
         }
 
+        const inDocuments = await client.query(
+          'SELECT 1 FROM documents WHERE doc_type = $1 LIMIT 1',
+          [key],
+        )
+        if (inDocuments.rowCount) {
+          throw new HttpError(
+            409,
+            'DOCUMENT_TYPE_IN_USE',
+            'This document type is already used by uploaded student documents and cannot be deleted.',
+          )
+        }
+
         const remaining = { ...before.document_limits }
         delete remaining[key]
         const after = {

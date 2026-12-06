@@ -13,7 +13,6 @@ import { loadProjectAccess } from './permissions.js'
 import { loadStageStates, STAGE_STATUS } from './stage-engine.js'
 import { idSchema, parse } from './validation.js'
 import {
-  FINAL_DOCUMENT_TYPES,
   isGenericFormDocType,
   resolveRequiredDocuments,
 } from './document-checklist.js'

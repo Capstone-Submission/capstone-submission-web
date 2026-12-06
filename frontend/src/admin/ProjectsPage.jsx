@@ -211,10 +211,10 @@ function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
     }
     const iso = wibInputToIso(newDeadline)
     const hardIso = newHardDeadline ? wibInputToIso(newHardDeadline) : null
-    if (stage.deadline && new Date(iso) <= new Date(stage.deadline)) {
+    if (stage.deadline && new Date(iso) < new Date(stage.deadline)) {
       setError(
         new Error(
-          'Soft deadline baru harus lebih lambat dari deadline yang sedang berlaku.',
+          'Soft deadline baru tidak boleh lebih awal dari soft deadline saat ini.',
         ),
       )
       return
@@ -223,6 +223,22 @@ function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
       setError(
         new Error(
           'Hard deadline baru tidak boleh lebih awal dari soft deadline baru.',
+        ),
+      )
+      return
+    }
+    const resolvedHardMs = hardIso
+      ? new Date(hardIso).getTime()
+      : new Date(iso).getTime() + 7 * 86400000
+    const softAdvanced =
+      !stage.deadline || new Date(iso) > new Date(stage.deadline)
+    const hardAdvanced =
+      !stage.hard_deadline ||
+      resolvedHardMs > new Date(stage.hard_deadline).getTime()
+    if (!softAdvanced && !hardAdvanced) {
+      setError(
+        new Error(
+          'Perpanjang minimal soft deadline atau hard deadline lebih lambat dari batas saat ini.',
         ),
       )
       return

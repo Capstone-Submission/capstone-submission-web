@@ -76,17 +76,25 @@ export const ALLOWED_REQUIRED_DOCUMENT_TYPES = Object.freeze([
   ...FINAL_DOCUMENT_TYPES,
 ])
 
-export function buildConfigurableDocumentTypes(documentLimits = {}) {
-  const result = [...CONFIGURABLE_DOCUMENT_TYPES]
-  const known = new Set(result.map((item) => item.key))
+const BUILTIN_DOC_TYPE_MAP = new Map(
+  CONFIGURABLE_DOCUMENT_TYPES.map((item) => [item.key, item]),
+)
+
+export function buildConfigurableDocumentTypes(documentLimits = null) {
+  if (documentLimits == null) {
+    return [...CONFIGURABLE_DOCUMENT_TYPES]
+  }
+  const result = [BUILTIN_DOC_TYPE_MAP.get(GENERAL_FORM_DOCUMENT_TYPE)]
+  const seen = new Set([GENERAL_FORM_DOCUMENT_TYPE])
   for (const [key, rule] of Object.entries(documentLimits || {})) {
-    if (known.has(key)) continue
-    known.add(key)
+    if (seen.has(key)) continue
+    seen.add(key)
+    const builtin = BUILTIN_DOC_TYPE_MAP.get(key)
     result.push({
       key,
-      label: rule?.label || key,
-      scope: 'group',
-      is_custom: true,
+      label: rule?.label || builtin?.label || key,
+      scope: builtin?.scope || 'group',
+      is_custom: !builtin,
     })
   }
   return result

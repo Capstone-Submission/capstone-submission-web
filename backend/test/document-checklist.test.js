@@ -122,14 +122,22 @@ test('custom required_documents per form overrides defaults including empty chec
   assert.equal(empty.complete, true)
 })
 
-test('buildConfigurableDocumentTypes merges built-in and custom document limits without duplicates', () => {
+test('buildConfigurableDocumentTypes reflects custom labels, custom types, and deleted built-ins', () => {
   const types = buildConfigurableDocumentTypes({
-    poster: { label: 'Poster Override', max_mb: 10, extensions: ['pdf'] },
+    poster: { label: 'Poster Pameran', max_mb: 10, extensions: ['pdf'] },
     sertifikat_hki: { label: 'Sertifikat HKI', max_mb: 15, extensions: ['pdf'] },
   })
-  assert.equal(types.filter((t) => t.key === 'poster').length, 1)
+  assert.ok(types.some((t) => t.key === 'form_pdf'))
+  const poster = types.find((t) => t.key === 'poster')
+  assert.ok(poster)
+  assert.equal(poster.label, 'Poster Pameran')
+  assert.equal(poster.is_custom, false)
   const custom = types.find((t) => t.key === 'sertifikat_hki')
   assert.ok(custom)
   assert.equal(custom.label, 'Sertifikat HKI')
   assert.equal(custom.is_custom, true)
+  assert.equal(types.some((t) => t.key === 'group_report'), false)
+
+  const fallback = buildConfigurableDocumentTypes(null)
+  assert.ok(fallback.some((t) => t.key === 'group_report'))
 })

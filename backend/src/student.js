@@ -234,6 +234,24 @@ export function studentRouter({ pool, config }) {
           })),
       )
     }
+    if (
+      stage?.can_submit &&
+      stageNo === 5 &&
+      (!detail.project.github_url ||
+        !/^https?:\/\//i.test(detail.project.github_url))
+    ) {
+      throw new HttpError(
+        409,
+        'GITHUB_URL_REQUIRED',
+        'Provide a valid GitHub / source code URL before submitting Form 5.',
+        [
+          {
+            field: 'github_url',
+            message: 'GitHub / source code repository URL is required on Form 5.',
+          },
+        ],
+      )
+    }
 
     const updated = await transitionStage(pool, {
       projectId: membership.projectId,

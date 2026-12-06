@@ -4,7 +4,6 @@ import { transaction, audit } from './db.js'
 import { HttpError } from './errors.js'
 import { idSchema, parse, requireRow } from './validation.js'
 import {
-  ALLOWED_REQUIRED_DOCUMENT_TYPES,
   buildConfigurableDocumentTypes,
   defaultRequiredDocuments,
   resolveRequiredDocuments,
@@ -84,17 +83,14 @@ const resolveNextHardDeadline = (
 
 async function loadDocumentTypes(db) {
   const res = await db.query('SELECT value FROM system_settings WHERE id = 1')
-  const limits = res.rows[0]?.value?.document_limits || {}
+  const limits = res.rows[0]?.value?.document_limits ?? null
   return buildConfigurableDocumentTypes(limits)
 }
 
 async function assertValidRequiredDocuments(db, docKeys) {
   if (!docKeys || docKeys.length === 0) return
   const allowed = await loadDocumentTypes(db)
-  const validKeys = new Set([
-    ...ALLOWED_REQUIRED_DOCUMENT_TYPES,
-    ...allowed.map((item) => item.key),
-  ])
+  const validKeys = new Set(allowed.map((item) => item.key))
   const invalid = docKeys.filter((key) => !validKeys.has(key))
   if (invalid.length > 0) {
     throw new HttpError(

@@ -129,15 +129,18 @@ function FormEditor({ project, workflow, stage, reload }) {
           <p>{lockedMessage(stage)}</p>
         </div>
       )}
-      {stage.past_hard_deadline && !stage.locked && stage.status !== 'approved' && (
-        <div className="wf-feedback is-error" role="alert">
-          <p>
-            Hard deadline telah lewat ({formatWibDate(stage.hard_deadline)}).
-            Pengunggahan dokumen dan pengumpulan form telah ditutup. Hubungi
-            Admin untuk perpanjangan deadline jika diperlukan.
-          </p>
-        </div>
-      )}
+      {stage.past_hard_deadline &&
+        !stage.locked &&
+        stage.status !== 'approved' &&
+        stage.status !== 'submitted' && (
+          <div className="wf-feedback is-error" role="alert">
+            <p>
+              Hard deadline telah lewat ({formatWibDate(stage.hard_deadline)}).
+              Pengunggahan dokumen dan pengumpulan form telah ditutup. Hubungi
+              Admin untuk perpanjangan deadline jika diperlukan.
+            </p>
+          </div>
+        )}
       <section className="wf-panel wf-template-panel">
         <div className="wf-title-row">
           <h2>Template Form {stage.stage_no}</h2>
@@ -224,7 +227,7 @@ function FormEditor({ project, workflow, stage, reload }) {
                 )}
                 {stage.stage_no === 5 && (
                   <label>
-                    Tautan GitHub / Source Code
+                    Tautan GitHub / Source Code (wajib sebelum kirim Form 5)
                     <input
                       type="url"
                       maxLength={500}
@@ -235,6 +238,19 @@ function FormEditor({ project, workflow, stage, reload }) {
                   </label>
                 )}
               </fieldset>
+              {stage.stage_no === 5 &&
+                /^https?:\/\//i.test(project.github_url || '') && (
+                  <p className="wf-muted">
+                    Repositori tersimpan:{' '}
+                    <a
+                      href={project.github_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {project.github_url}
+                    </a>
+                  </p>
+                )}
               {stage.can_edit && (
                 <div className="wf-actions">
                   <button
@@ -275,7 +291,9 @@ function FormEditor({ project, workflow, stage, reload }) {
               {stage.checklist.completed_count}/{stage.checklist.required_count}{' '}
               dokumen wajib lengkap.
             </p>
-            {!stage.checklist.complete && (
+            {(!stage.checklist.complete ||
+              (stage.stage_no === 5 &&
+                !/^https?:\/\//i.test(project.github_url || ''))) && (
               <ul className="wf-missing">
                 {stage.checklist.items
                   .filter((item) => !item.complete)
@@ -288,6 +306,12 @@ function FormEditor({ project, workflow, stage, reload }) {
                       {item.member_name ? ` (${item.member_name})` : ''}
                     </li>
                   ))}
+                {stage.stage_no === 5 &&
+                  !/^https?:\/\//i.test(project.github_url || '') && (
+                    <li key="github_url">
+                      Tautan GitHub / Source Code (simpan di draft Form 5)
+                    </li>
+                  )}
               </ul>
             )}
             {!project.my_membership.is_leader && (
@@ -304,7 +328,13 @@ function FormEditor({ project, workflow, stage, reload }) {
                   <button
                     className="wf-button wf-primary"
                     type="button"
-                    disabled={!stage.checklist.complete || dirty || busy}
+                    disabled={
+                      !stage.checklist.complete ||
+                      (stage.stage_no === 5 &&
+                        !/^https?:\/\//i.test(project.github_url || '')) ||
+                      dirty ||
+                      busy
+                    }
                     onClick={() => setConfirming(true)}
                   >
                     Kirim ke Advisor

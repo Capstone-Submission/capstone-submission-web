@@ -39,9 +39,13 @@ export function Feedback({ error, message, retry }) {
 }
 
 export function Deadline({ stage }) {
+  const closedPending =
+    stage.past_hard_deadline &&
+    stage.status !== 'approved' &&
+    stage.status !== 'submitted'
   return (
     <div
-      className={`wf-deadline${stage.past_hard_deadline || stage.overdue || stage.penalty?.applied ? ' is-late' : ''}`}
+      className={`wf-deadline${closedPending || stage.overdue || stage.penalty?.applied ? ' is-late' : ''}`}
     >
       <span>
         Soft deadline
@@ -57,8 +61,10 @@ export function Deadline({ stage }) {
           <strong>{formatWibDate(stage.hard_deadline)}</strong>
         </>
       )}
-      {stage.past_hard_deadline ? (
+      {closedPending ? (
         <p>Lewat hard deadline · Pengunggahan dan pengiriman form ditutup.</p>
+      ) : stage.past_hard_deadline && stage.status === 'submitted' ? (
+        <p>Form telah dikirim · Batas edit/unggah (hard deadline) telah lewat.</p>
       ) : stage.penalty?.applied ? (
         <p>Pengumpulan terlambat · Penalti {stage.penalty.percent}%</p>
       ) : stage.penalty?.projected ? (

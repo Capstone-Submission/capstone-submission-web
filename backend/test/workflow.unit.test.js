@@ -86,6 +86,15 @@ function createWorkflowMockPool() {
       max_pdfs_per_form: 3,
       document_limits: {
         individual_report: { extensions: ['pdf'], max_mb: 20 },
+        group_report: { extensions: ['pdf'], max_mb: 30 },
+        defense_clearance: { extensions: ['pdf', 'jpg', 'png'], max_mb: 5 },
+        turnitin_result: { extensions: ['pdf'], max_mb: 10 },
+        validated_consultation_sheet: { extensions: ['pdf', 'jpg', 'png'], max_mb: 10 },
+        chatgpt_zero_result: { extensions: ['pdf', 'png'], max_mb: 10 },
+        ppt_defense: { extensions: ['pptx', 'pdf'], max_mb: 50 },
+        poster: { extensions: ['pdf', 'png', 'jpg'], max_mb: 20 },
+        installation_guide: { extensions: ['pdf'], max_mb: 20 },
+        user_guide_manual: { extensions: ['pdf'], max_mb: 20 },
       },
     },
     questionnaires: [
@@ -249,6 +258,14 @@ function createWorkflowMockPool() {
           Array.isArray(r.required_documents) &&
           r.required_documents.includes(String(params[0])),
       )
+      return Promise.resolve({
+        rows: found ? [{ '?column?': 1 }] : [],
+        rowCount: found ? 1 : 0,
+      })
+    }
+
+    if (q.startsWith('SELECT 1 FROM documents WHERE doc_type = $1')) {
+      const found = state.documents.some((d) => d.doc_type === String(params[0]))
       return Promise.resolve({
         rows: found ? [{ '?column?': 1 }] : [],
         rowCount: found ? 1 : 0,
@@ -1327,6 +1344,21 @@ test('student draft/submit, advisor review, admin extension, take-down, and chan
       const memberDoc = pool.state.documents.find((doc) => doc.member_id === '102')
       assert.equal(memberDoc.version, 1)
       assert.equal((await uploadReq(n, '4', 'replace-other-member.pdf', validPdf, { doc_type: 'individual_report', replace_document_id: memberDoc.id })).status, 403)
+      // Form 5 requires a GitHub / source code URL before submission
+      const missingGithubSubmit = await jsonReq('POST', `/student/stages/${n}/submit`, {}, '4')
+      assert.equal(missingGithubSubmit.status, 409)
+      assert.equal(missingGithubSubmit.body.error.code, 'GITHUB_URL_REQUIRED')
+      assert.equal(
+        (
+          await jsonReq(
+            'PUT',
+            `/student/stages/${n}`,
+            { github_url: 'https://github.com/capstone-submission/alpha-repo' },
+            '4',
+          )
+        ).status,
+        200,
+      )
     } else {
       assert.equal((await uploadReq(n, '4', `form-${n}.pdf`, validPdf)).status, 201)
     }
@@ -1666,8 +1698,19 @@ test('admin adds Form 6 with Group Report and Individual Report on one period wi
 
   for (let n = 1; n <= 5; n += 1) {
     if (n === 5) {
-      // Period 2 Form 5 only requires 'poster'
+      // Period 2 Form 5 only requires 'poster' + mandatory GitHub link
       assert.equal((await uploadReq(5, '7', 'poster.pdf', validPdf, { doc_type: 'poster' })).status, 201)
+      assert.equal(
+        (
+          await jsonReq(
+            'PUT',
+            '/student/stages/5',
+            { github_url: 'https://github.com/capstone-submission/beta-repo' },
+            '7',
+          )
+        ).status,
+        200,
+      )
     } else {
       assert.equal((await uploadReq(n, '7', `p2-form-${n}.pdf`, validPdf)).status, 201)
     }
@@ -1964,7 +2007,26 @@ test('soft deadline allows late upload while custom hard deadline enforces +7 da
   assert.equal(blockedUpload.status, 409)
   assert.equal(blockedUpload.body.error.code, 'HARD_DEADLINE_PASSED')
 
-  // Update with explicit future hard deadline restores upload permission
+  // Admin can extend ONLY hard deadline for a specific group while preserving soft deadline
+  const hardOnlyExt = await jsonReq(
+    'POST',
+    '/admin/groups/31/stages/1/extension',
+    {
+      new_deadline: softIso,
+      new_hard_deadline: futureHardIso,
+      reason: 'Reopen upload window while keeping late penalty',
+    },
+    '1',
+  )
+  assert.equal(hardOnlyExt.status, 201)
+  assert.equal(hardOnlyExt.body.data.stage.overdue, true)
+  assert.equal(hardOnlyExt.body.data.stage.past_hard_deadline, false)
+  assert.equal(hardOnlyExt.body.data.stage.can_upload, true)
+
+  const reopenedByExt = await uploadReq(1, '11', 'reopened-by-ext.pdf', validPdf)
+  assert.equal(reopenedByExt.status, 201)
+
+  // Update with explicit future hard deadline on period retains upload permission
   const explicitHard = await jsonReq(
     'PUT',
     '/admin/periods/2/form-deadlines',
@@ -2071,4 +2133,43 @@ test('admin Batas file supports full CRUD and connects custom document types to 
   )
   assert.equal(deleted.status, 200)
   assert.equal(deleted.body.data.document_limits.sertifikat_hki, undefined)
+
+  // Deleted custom doc type disappears from /admin/document-types and is rejected by form config
+  const docTypesAfterDelete = await jsonReq('GET', '/admin/document-types', undefined, '1')
+  assert.equal(docTypesAfterDelete.body.data.some((d) => d.key === 'sertifikat_hki'), false)
+  assert.equal(
+    (
+      await jsonReq(
+        'PUT',
+        '/admin/periods/2/form-deadlines',
+        { stages: [{ stage_no: 3, required_documents: ['sertifikat_hki'] }] },
+        '1',
+      )
+    ).status,
+    400,
+  )
+
+  // Updating built-in label syncs to /admin/document-types
+  const renamedPoster = await jsonReq(
+    'PATCH',
+    '/admin/settings/document-limits/poster',
+    { label: 'Poster Pameran' },
+    '1',
+  )
+  assert.equal(renamedPoster.status, 200)
+  const syncedTypes = await jsonReq('GET', '/admin/document-types', undefined, '1')
+  assert.equal(
+    syncedTypes.body.data.find((d) => d.key === 'poster')?.label,
+    'Poster Pameran',
+  )
+
+  // Built-in doc type with uploaded student files cannot be deleted even if unused by forms
+  const blockedByDocs = await jsonReq(
+    'DELETE',
+    '/admin/settings/document-limits/installation_guide',
+    undefined,
+    '1',
+  )
+  assert.equal(blockedByDocs.status, 409)
+  assert.equal(blockedByDocs.body.error.code, 'DOCUMENT_TYPE_IN_USE')
 })

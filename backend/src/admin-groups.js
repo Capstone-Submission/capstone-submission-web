@@ -145,11 +145,11 @@ export function adminGroupsRouter(pool) {
           defaultHardDeadline: stage.default_hard_deadline,
           extensions: existingExtensions,
         })
-        if (currentDeadline && input.new_deadline <= currentDeadline) {
+        if (currentDeadline && input.new_deadline < currentDeadline) {
           throw new HttpError(
             400,
             'INVALID_DEADLINE',
-            'The extended deadline must be later than the currently applicable deadline.',
+            'The extended soft deadline cannot be earlier than the currently applicable deadline.',
           )
         }
 
@@ -159,6 +159,18 @@ export function adminGroupsRouter(pool) {
             input.new_deadline.getTime() +
               DEFAULT_HARD_DEADLINE_DAYS * 24 * 60 * 60 * 1000,
           )
+
+        const softAdvanced =
+          !currentDeadline || input.new_deadline > currentDeadline
+        const hardAdvanced =
+          !currentHardDeadline || resolvedHardDeadline > currentHardDeadline
+        if (!softAdvanced && !hardAdvanced) {
+          throw new HttpError(
+            400,
+            'INVALID_DEADLINE',
+            'The extended soft deadline or hard deadline must be later than the currently applicable deadline.',
+          )
+        }
 
         const inserted = (
           await client.query(

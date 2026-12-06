@@ -1,7 +1,13 @@
 import { useState } from 'react'
 import { adminRequest, formatDate } from './api.js'
 import useApiResource from '../useApiResource.js'
-import { FormActions, Modal, Notice, ResourceState } from './components.jsx'
+import {
+  EmptyRow,
+  FormActions,
+  Modal,
+  Notice,
+  ResourceState,
+} from './components.jsx'
 
 const ALL_EXTENSIONS = ['pdf', 'jpg', 'png', 'pptx']
 
@@ -608,6 +614,7 @@ function SettingsView({ initial }) {
             </tr>
           </thead>
           <tbody>
+            {!entries.length && <EmptyRow columns={4} />}
             {entries.map(([type, limit]) => {
               const name = limit.label || documentNames[type] || type
               return (
