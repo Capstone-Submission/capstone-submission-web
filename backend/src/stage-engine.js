@@ -3,6 +3,10 @@ import { audit, transaction } from './db.js'
 import { loadProjectAccess } from './permissions.js'
 import { loadPeerReviewGateStates } from './peer-review.js'
 import { resolveRequiredDocuments } from './document-checklist.js'
+import {
+  normalizeFormDescription,
+  normalizeFormFields,
+} from './form-fields.js'
 
 /*
  * Stage engine: the single place for the rules of the configured sequential forms.
@@ -218,6 +222,8 @@ export function computeStageStates({
       stage_id: String(stage.id),
       stage_no: stage.stage_no,
       name: stage.name,
+      description: normalizeFormDescription(stage.description, stage.stage_no),
+      form_fields: normalizeFormFields(stage.form_fields, stage.stage_no),
       is_active: stage.is_active,
       required_documents: resolveRequiredDocuments(
         stage.stage_no,
@@ -262,6 +268,8 @@ export async function loadStageStates(db, projectId, now = new Date()) {
   const stages = await db.query(
     `SELECT fs.id, fs.stage_no,
       COALESCE(pfd.name, fs.name) AS name,
+      pfd.description,
+      pfd.form_fields,
       CASE WHEN pfd.id IS NOT NULL THEN pfd.deadline ELSE fs.default_deadline END AS default_deadline,
       CASE WHEN pfd.id IS NOT NULL THEN pfd.hard_deadline ELSE fs.hard_deadline END AS hard_deadline,
       COALESCE(pfd.is_active, fs.is_active) AS is_active,
@@ -329,7 +337,15 @@ const PROJECT_STATUS_BY_ACTION = {
  */
 export async function transitionStage(
   pool,
-  { projectId, stageNo, action, actor, note = null, now = new Date() },
+  {
+    projectId,
+    stageNo,
+    action,
+    actor,
+    note = null,
+    attachment = null,
+    now = new Date(),
+  },
 ) {
   if (!Object.values(STAGE_ACTION).includes(action)) {
     throw new HttpError(400, 'INVALID_ACTION', 'Unknown stage action.')
@@ -462,12 +478,34 @@ export async function transitionStage(
     )
 
     if (previous !== target) {
-      await client.query(
+      const history = await client.query(
         `INSERT INTO status_history
           (stage_submission_id, from_status, to_status, changed_by, note, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6)`,
+        VALUES ($1, $2, $3, $4, $5, $6)
+        RETURNING id`,
         [submission.id, previous, target, actor.id, trimmedNote || null, now],
       )
+      if (attachment) {
+        await client.query(
+          `INSERT INTO comments (
+            project_id, stage_submission_id, user_id, body, status_history_id,
+            attachment_path, attachment_original_name, attachment_mime_type,
+            attachment_size_bytes, attachment_sha256
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          [
+            projectId,
+            submission.id,
+            actor.id,
+            trimmedNote || 'Review attachment',
+            history.rows[0]?.id,
+            attachment.attachment_path,
+            attachment.attachment_original_name,
+            attachment.attachment_mime_type,
+            attachment.attachment_size_bytes,
+            attachment.attachment_sha256,
+          ],
+        )
+      }
     }
 
     const lastActive = Math.max(

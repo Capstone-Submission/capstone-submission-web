@@ -64,15 +64,15 @@ function CategoryDropdown({ categories, selected, loading, onToggle, onClear }) 
 
   const summary =
     selectedNames.length === 0
-      ? 'Semua kategori'
+      ? 'All categories'
       : selectedNames.length <= 2
         ? selectedNames.join(', ')
-        : `${selectedNames.length} kategori dipilih`
+        : `${selectedNames.length} categories selected`
 
   return (
     <div className="category-dropdown" ref={containerRef}>
       <span className="field-label" id={labelId}>
-        Kategori
+        Categories
       </span>
       <button
         ref={triggerRef}
@@ -104,23 +104,23 @@ function CategoryDropdown({ categories, selected, loading, onToggle, onClear }) 
           aria-labelledby={labelId}
         >
           <div className="category-dropdown-header">
-            <span>Pilih kategori</span>
+            <span>Select categories</span>
             {selected.length > 0 && (
               <button
                 type="button"
                 className="category-dropdown-clear"
                 onClick={onClear}
               >
-                Hapus pilihan
+                Clear selection
               </button>
             )}
           </div>
           <div className="category-dropdown-list">
             {loading && categories.length === 0 && (
-              <p className="category-dropdown-empty">Memuat kategori…</p>
+              <p className="category-dropdown-empty">Loading categories…</p>
             )}
             {!loading && categories.length === 0 && (
-              <p className="category-dropdown-empty">Belum ada kategori.</p>
+              <p className="category-dropdown-empty">No categories available.</p>
             )}
             {categories.map((category) => {
               const id = String(category.id)
@@ -150,13 +150,13 @@ function ProjectCard({ project, onOpen }) {
         <img
           className="project-image"
           src={project.thumbnail_url}
-          alt={`Ilustrasi ${project.title}`}
+          alt={`Illustration of ${project.title}`}
           width="720"
           height="405"
           loading="lazy"
         />
       ) : (
-        <div className="project-image-placeholder">Gambar belum tersedia</div>
+        <div className="project-image-placeholder">Image unavailable</div>
       )}
       <div className="project-content">
         <div className="project-meta">
@@ -164,7 +164,7 @@ function ProjectCard({ project, onOpen }) {
         </div>
         <h2>{project.title}</h2>
         {project.categories.length > 0 && (
-          <ul className="project-categories" aria-label="Kategori proyek">
+          <ul className="project-categories" aria-label="Project categories">
             {project.categories.map((category) => (
               <li key={category.id} className="project-category-card">
                 {category.name}
@@ -175,25 +175,25 @@ function ProjectCard({ project, onOpen }) {
         <p className="project-description">{project.overview}</p>
         <dl className="project-credits">
           <div>
-            <dt>Tim</dt>
+            <dt>Team</dt>
             <dd>
               {project.team_name ||
                 project.members.map((member) => member.name).join(', ')}
             </dd>
           </div>
           <div>
-            <dt>Dosen pembimbing</dt>
-            <dd>{project.advisor?.name || 'Belum ditentukan'}</dd>
+            <dt>Advisor</dt>
+            <dd>{project.advisor?.name || 'Not assigned'}</dd>
           </div>
         </dl>
         <ProjectVideos project={project} />
         <Link
           className="project-detail-link"
           to={`/proyek/${project.id}`}
-          aria-label={`Lihat detail ${project.title}`}
+          aria-label={`View details for ${project.title}`}
           onClick={() => onOpen(project.id)}
         >
-          Lihat detail <span aria-hidden="true">→</span>
+          View details <span aria-hidden="true">→</span>
         </Link>
       </div>
     </article>
@@ -291,11 +291,11 @@ export default function CatalogPage() {
 
   return (
     <>
-      <h1>Katalog Proyek Capstone</h1>
+      <h1>Capstone Project Catalog</h1>
       <div className="catalog-toolbar">
         <div className="catalog-search" role="search">
           <label className="field-label" htmlFor="cari-proyek">
-            Cari proyek
+            Search projects
           </label>
           <div className="search-field">
             <svg
@@ -312,27 +312,27 @@ export default function CatalogPage() {
               ref={searchInput}
               id="cari-proyek"
               type="search"
-              placeholder="Cari judul atau ringkasan"
+              placeholder="Search by title or overview"
               value={query}
               onChange={(event) => updateFilter('query', event.target.value)}
             />
             {query && (
               <button
                 type="button"
-                aria-label="Hapus pencarian"
+                aria-label="Clear search"
                 onClick={() => {
                   updateFilter('query', '')
                   searchInput.current?.focus()
                 }}
               >
-                Hapus
+                Clear
               </button>
             )}
           </div>
         </div>
         <CatalogSelect
-          label="Program studi"
-          allLabel="Semua prodi"
+          label="Study program"
+          allLabel="All study programs"
           options={programs.payload?.data || []}
           value={studyProgram}
           onChange={(value) => updateFilter('studyProgram', value)}
@@ -345,8 +345,8 @@ export default function CatalogPage() {
           onClear={() => updateFilter('selectedCategories', [])}
         />
         <CatalogSelect
-          label="Tahun"
-          allLabel="Semua tahun"
+          label="Year"
+          allLabel="All years"
           options={releaseYears}
           value={year}
           onChange={(value) => updateFilter('year', value)}
@@ -363,14 +363,14 @@ export default function CatalogPage() {
       <div className="catalog-results">
         <p role="status" aria-atomic="true">
           {result.payload
-            ? `${result.payload.pagination.total} proyek`
+            ? `${result.payload.pagination.total} projects`
             : result.error
-              ? 'Katalog belum tersedia'
-              : 'Memuat proyek…'}
+              ? 'Project catalog is unavailable'
+              : 'Loading projects…'}
         </p>
         {isFiltered && (
           <button className="reset-filters" type="button" onClick={reset}>
-            Reset pencarian dan filter
+            Reset search and filters
           </button>
         )}
       </div>
@@ -394,8 +394,8 @@ export default function CatalogPage() {
           </div>
         ) : (
           <div className="empty-state">
-            <h2>Proyek tidak ditemukan</h2>
-            <p>Coba kata kunci lain atau ubah filter.</p>
+            <h2>No projects found</h2>
+            <p>Try another keyword or adjust the filters.</p>
           </div>
         ))}
       {result.payload?.pagination.pages > 1 && (
@@ -412,10 +412,10 @@ export default function CatalogPage() {
               }))
             }
           >
-            Sebelumnya
+            Previous
           </button>
           <span>
-            Halaman {page} dari {result.payload.pagination.pages}
+            Page {page} of {result.payload.pagination.pages}
           </span>
           <button
             type="button"
@@ -429,7 +429,7 @@ export default function CatalogPage() {
               }))
             }
           >
-            Berikutnya
+            Next
           </button>
         </nav>
       )}

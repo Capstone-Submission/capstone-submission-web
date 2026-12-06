@@ -521,10 +521,186 @@
   border-radius: 5px;
   background: var(--wash);
 }
+.admin-period-forms-page .admin-criterion-card {
+  max-width: none;
+  gap: 0;
+  padding: 0;
+}
+.admin-period-forms-page .admin-form {
+  gap: 8px;
+}
+.admin-period-forms-page .admin-criteria-list {
+  gap: 6px;
+}
+.admin-period-forms-page
+  .admin-criterion-card:not([open])
+  > .admin-criterion-content {
+  display: none;
+}
+.admin-period-forms-page .admin-form-summary {
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--blue) 75%, var(--ink));
+  color: var(--paper);
+  font-size: 15px;
+}
+.admin-period-forms-page .admin-criterion-card[open] > .admin-form-summary {
+  border-radius: 4px 4px 0 0;
+}
+.admin-period-forms-page .admin-form-summary:hover {
+  background: color-mix(in srgb, var(--blue) 55%, var(--ink));
+}
+.admin-period-forms-page .admin-form-summary:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.admin-period-forms-page .admin-form-summary::marker {
+  color: var(--paper);
+}
+.admin-criterion-content {
+  display: grid;
+  gap: 10px;
+}
+.admin-period-forms-page .admin-criterion-content {
+  gap: 8px;
+  padding: 8px;
+}
+.admin-dynamic-fields {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.admin-dynamic-fields > legend {
+  padding-inline: 5px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.admin-dynamic-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--wash);
+}
+.admin-dynamic-field-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.admin-dynamic-field-actions code {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.admin-form-save-actions,
+.admin-form-delete-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.admin-form-delete-confirm {
+  flex: 1 1 100%;
+}
+.admin-form-save-actions button,
+.admin-form-delete-confirm button {
+  min-height: 34px;
+  padding: 5px 10px;
+}
+.admin-form-delete-confirm span {
+  color: var(--muted);
+}
 .admin-stage-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.admin-periods-table {
+  min-width: 980px;
+}
+.admin-periods-table .admin-row-actions {
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 100px;
+}
+.admin-periods-table .admin-row-actions button {
+  justify-content: center;
+  width: 100%;
+  min-height: 30px;
+  padding: 3px 5px;
+  font-size: 12px;
+  text-align: center;
+  white-space: normal;
+}
+.admin-periods-table .admin-row-actions button.admin-danger {
+  border-color: color-mix(in srgb, var(--red) 45%, var(--line));
+  text-decoration: none;
+}
+.admin-periods-table .admin-row-actions button.admin-danger:hover:not(:disabled) {
+  border-color: var(--red);
+  background: #fcf0f0;
+}
+.admin-table.admin-periods-table th,
+.admin-table.admin-periods-table td {
+  padding-inline: 10px;
+}
+.admin-table.admin-periods-table td {
+  padding-block: 7px;
+}
+.admin-period-penalty {
+  min-width: 78px;
+  white-space: nowrap;
+}
+.admin-period-deadline-card {
+  display: grid;
+  grid-template-columns: minmax(170px, 0.9fr) minmax(300px, 1.6fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 500px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--wash);
+}
+.admin-period-card-heading {
+  display: grid;
+  gap: 3px;
+}
+.admin-period-card-deadlines {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.admin-period-card-deadlines > div {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+.admin-period-card-deadlines span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.admin-period-card-deadlines strong {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.admin-period-stage-inactive {
+  display: block;
+  margin-top: 3px;
+  color: var(--red);
+  font-size: 12px;
+  font-weight: 600;
 }
 .admin-status-label.is-late {
   color: var(--red);

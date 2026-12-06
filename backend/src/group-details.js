@@ -104,7 +104,7 @@ export async function loadProjectWorkflowDetail(
     [projectId],
   )
   const commentsResult = await db.query(
-    `SELECT c.id, c.stage_submission_id, c.user_id, u.name AS author_name,
+    `SELECT c.id, c.stage_submission_id, c.status_history_id, c.user_id, u.name AS author_name,
       u.role AS author_role, c.body, c.is_hidden, c.created_at,
       c.attachment_path, c.attachment_original_name, c.attachment_mime_type,
       c.attachment_size_bytes

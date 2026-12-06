@@ -95,11 +95,11 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
   async function submit(event) {
     event.preventDefault()
     if (!title.trim()) {
-      setError(new Error('Judul kuesioner wajib diisi.'))
+      setError(new Error('Questionnaire title is required.'))
       return
     }
     if (!criteria.length) {
-      setError(new Error('Minimal harus ada 1 pertanyaan penilaian.'))
+      setError(new Error('Add at least one evaluation question.'))
       return
     }
 
@@ -137,19 +137,19 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
 
     for (const q of cleanCriteria) {
       if (!q.key || !q.label) {
-        setError(new Error('Pastikan setiap pertanyaan memiliki kode key dan label.'))
+        setError(new Error('Each question must have a key and a label.'))
         return
       }
       if (q.type === 'rating' && q.max_score <= q.min_score) {
-        setError(new Error(`Pada "${q.label}", skor maks harus lebih besar dari skor min.`))
+        setError(new Error(`For "${q.label}", the maximum score must be greater than the minimum score.`))
         return
       }
       if (q.type === 'essay' && (Number.isNaN(q.max_length) || q.max_length < 10 || q.max_length > 5000)) {
-        setError(new Error(`Batas karakter "${q.label}" harus antara 10 dan 5000.`))
+        setError(new Error(`The character limit for "${q.label}" must be between 10 and 5,000.`))
         return
       }
       if (q.type === 'yes_no' && (!q.yes_label || !q.no_label)) {
-        setError(new Error(`Pilihan Yes/No pada "${q.label}" wajib diisi.`))
+        setError(new Error(`Yes/No options for "${q.label}" are required.`))
         return
       }
     }
@@ -171,7 +171,7 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
           },
         },
       )
-      onSaved('Kuesioner peer review berhasil disimpan.')
+      onSaved('Peer review questionnaire saved.')
     } catch (failure) {
       setError(failure)
     } finally {
@@ -181,14 +181,14 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
 
   return (
     <Modal
-      title={isNew ? 'Buat kuesioner peer review' : 'Ubah kuesioner peer review'}
+      title={isNew ? 'Create peer review questionnaire' : 'Edit peer review questionnaire'}
       busy={busy}
       onClose={onClose}
     >
       <form className="admin-form" onSubmit={submit}>
         <Notice error={error} />
         <div>
-          <label htmlFor="pr-title">Judul kuesioner</label>
+          <label htmlFor="pr-title">Questionnaire title</label>
           <input
             id="pr-title"
             type="text"
@@ -199,7 +199,7 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
           />
         </div>
         <div>
-          <label htmlFor="pr-desc">Deskripsi</label>
+          <label htmlFor="pr-desc">Description</label>
           <textarea
             id="pr-desc"
             rows={2}
@@ -211,16 +211,16 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
 
         <div className="admin-criteria-list">
           <div className="admin-label-row">
-            <strong>Pertanyaan kuesioner</strong>
+            <strong>Questionnaire questions</strong>
             <div className="admin-row-actions">
               <button type="button" onClick={() => addCriterion('rating')}>
-                + Pertanyaan skala
+                + Rating question
               </button>
               <button type="button" onClick={() => addCriterion('essay')}>
-                + Pertanyaan essay
+                + Essay question
               </button>
               <button type="button" onClick={() => addCriterion('yes_no')}>
-                + Pertanyaan Yes/No
+                + Yes/No question
               </button>
             </div>
           </div>
@@ -229,7 +229,7 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
             <div key={index} className="admin-criterion-card">
               <div className="admin-form-grid">
                 <div>
-                  <label htmlFor={`c-type-${index}`}>Tipe pertanyaan</label>
+                  <label htmlFor={`c-type-${index}`}>Question type</label>
                   <select
                     id={`c-type-${index}`}
                     value={row.type}
@@ -237,13 +237,13 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
                       updateCriterion(index, 'type', event.target.value)
                     }
                   >
-                    <option value="rating">Skala penilaian (Rating)</option>
-                    <option value="essay">Pertanyaan Essay (Teks)</option>
-                    <option value="yes_no">Pertanyaan Yes/No</option>
+                    <option value="rating">Rating scale</option>
+                    <option value="essay">Essay question (text)</option>
+                    <option value="yes_no">Yes/No question</option>
                   </select>
                 </div>
                 <div>
-                  <label htmlFor={`c-key-${index}`}>Kode key</label>
+                  <label htmlFor={`c-key-${index}`}>Key</label>
                   <input
                     id={`c-key-${index}`}
                     type="text"
@@ -257,7 +257,7 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
               </div>
 
               <div>
-                <label htmlFor={`c-label-${index}`}>Label pertanyaan</label>
+                <label htmlFor={`c-label-${index}`}>Question label</label>
                 <input
                   id={`c-label-${index}`}
                   type="text"
@@ -272,7 +272,7 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
               {row.type === 'yes_no' ? (
                 <div className="admin-form-grid">
                   <div>
-                    <label htmlFor={`c-yes-${index}`}>Label Yes</label>
+                    <label htmlFor={`c-yes-${index}`}>Yes label</label>
                     <input
                       id={`c-yes-${index}`}
                       type="text"
@@ -285,7 +285,7 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
                     />
                   </div>
                   <div>
-                    <label htmlFor={`c-no-${index}`}>Label No</label>
+                    <label htmlFor={`c-no-${index}`}>No label</label>
                     <input
                       id={`c-no-${index}`}
                       type="text"
@@ -300,7 +300,7 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
                 </div>
               ) : row.type === 'essay' ? (
                 <div>
-                  <label htmlFor={`c-maxlen-${index}`}>Maksimal karakter</label>
+                  <label htmlFor={`c-maxlen-${index}`}>Maximum characters</label>
                   <input
                     id={`c-maxlen-${index}`}
                     type="number"
@@ -316,7 +316,7 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
               ) : (
                 <div className="admin-form-grid">
                   <div>
-                    <label htmlFor={`c-min-${index}`}>Skor min</label>
+                    <label htmlFor={`c-min-${index}`}>Minimum score</label>
                     <input
                       id={`c-min-${index}`}
                       type="number"
@@ -330,7 +330,7 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
                     />
                   </div>
                   <div>
-                    <label htmlFor={`c-max-${index}`}>Skor maks</label>
+                    <label htmlFor={`c-max-${index}`}>Maximum score</label>
                     <input
                       id={`c-max-${index}`}
                       type="number"
@@ -355,7 +355,7 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
                       updateCriterion(index, 'required', event.target.checked)
                     }
                   />
-                  Wajib diisi
+                  Required
                 </label>
 
                 {criteria.length > 1 && (
@@ -364,7 +364,7 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
                     className="admin-danger"
                     onClick={() => removeCriterion(index)}
                   >
-                    Hapus pertanyaan
+                    Delete question
                   </button>
                 )}
               </div>
@@ -378,7 +378,7 @@ function QuestionnaireModal({ item, onClose, onSaved }) {
             checked={isActive}
             onChange={(event) => setIsActive(event.target.checked)}
           />
-          Aktifkan kuesioner ini untuk pengisian mahasiswa
+          Enable this questionnaire for students
         </label>
         <FormActions busy={busy} onCancel={onClose} />
       </form>
@@ -397,8 +397,8 @@ export default function PeerReviewsPage() {
         <div>
           <h2 id="peer-review-title">Peer Review</h2>
           <p>
-            Kelola kuesioner evaluasi antar-anggota kelompok capstone (skala
-            penilaian maupun pertanyaan essay).
+            Manage peer evaluation questionnaires for capstone teams, including
+            rating scales and essay questions.
           </p>
         </div>
         <button
@@ -409,7 +409,7 @@ export default function PeerReviewsPage() {
             setEditor({})
           }}
         >
-          Buat kuesioner
+          Create questionnaire
         </button>
       </div>
 
@@ -421,23 +421,23 @@ export default function PeerReviewsPage() {
           className="admin-table-wrap"
           tabIndex={0}
           role="region"
-          aria-label="Daftar kuesioner peer review"
+          aria-label="Peer review questionnaires"
         >
           <table className="admin-table">
             <thead>
               <tr>
-                <th>Judul kuesioner</th>
-                <th>Pertanyaan</th>
+                <th>Questionnaire title</th>
+                <th>Questions</th>
                 <th>Status</th>
-                <th>Diperbarui</th>
-                <th>Aksi</th>
+                <th>Updated</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {!result.payload.data.length && (
                 <tr>
                   <td colSpan={5} className="admin-empty">
-                    Belum ada kuesioner peer review.
+                    No peer review questionnaires yet.
                   </td>
                 </tr>
               )}
@@ -457,16 +457,16 @@ export default function PeerReviewsPage() {
                       )}
                     </td>
                     <td>
-                      {list.length} pertanyaan
+                      {list.length} questions
                       <span className="admin-cell-secondary">
-                        {ratingCount} skala • {yesNoCount} Yes/No • {essayCount} essay
+                        {ratingCount} rating • {yesNoCount} Yes/No • {essayCount} essay
                       </span>
                     </td>
                     <td>
                       <span
                         className={`admin-status-label ${item.is_active ? 'is-active' : ''}`}
                       >
-                        {item.is_active ? 'Aktif' : 'Nonaktif'}
+                        {item.is_active ? 'Active' : 'Inactive'}
                       </span>
                     </td>
                     <td>{formatDate(item.updated_at)}</td>
@@ -479,7 +479,7 @@ export default function PeerReviewsPage() {
                             setEditor(item)
                           }}
                         >
-                          Ubah
+                          Edit
                         </button>
                       </div>
                     </td>

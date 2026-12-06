@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import useApiResource from '../useApiResource.js'
 import { apiRequest } from '../api.js'
@@ -9,40 +9,140 @@ import {
   StageActivity,
   Status,
 } from './components.jsx'
-import { stageTitles } from './labels.js'
+import { fileSize, stageTitles } from './labels.js'
 import DocumentList from './DocumentList.jsx'
 import './workflow.css'
 
+function ReviewAttachmentPreview({ file, previewUrl, onRemove, disabled }) {
+  const extension = file.name.split('.').pop()?.toUpperCase() || 'FILE'
+
+  return (
+    <div className="wf-review-attachment-preview" role="status">
+      {previewUrl ? (
+        <img src={previewUrl} alt={`Preview of ${file.name}`} />
+      ) : (
+        <span className="wf-review-file-icon" aria-hidden="true">
+          {extension}
+        </span>
+      )}
+      <div className="wf-review-attachment-meta">
+        <strong>{file.name}</strong>
+        <span>{fileSize(file.size)} · Attachment ready to send</span>
+      </div>
+      <button
+        type="button"
+        className="wf-review-attachment-remove"
+        onClick={onRemove}
+        disabled={disabled}
+        aria-label={`Remove attachment ${file.name}`}
+      >
+        Remove
+      </button>
+    </div>
+  )
+}
+
+function ApprovalConfirmation({ open, busy, onCancel, onConfirm }) {
+  const dialogRef = useRef(null)
+  const titleId = useId()
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (open && !dialog.open) dialog.showModal()
+    else if (!open && dialog.open) dialog.close()
+  }, [open])
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="wf-approval-dialog"
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault()
+        onCancel()
+      }}
+    >
+      <h2 id={titleId}>Are you sure?</h2>
+      <p>
+        Are you sure you want to approve this form? Approval may open the next
+        form or publish the project.
+      </p>
+      <div className="wf-approval-actions">
+        <button type="button" onClick={onCancel} disabled={busy}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="wf-approval-confirm"
+          onClick={onConfirm}
+          disabled={busy}
+        >
+          Approve form
+        </button>
+      </div>
+    </dialog>
+  )
+}
+
 function ReviewActions({ stage, canReview, onDone }) {
-  const [action, setAction] = useState('')
+  const [action, setAction] = useState('comment')
   const [note, setNote] = useState('')
-  const [comment, setComment] = useState('')
-  const [commentFile, setCommentFile] = useState(null)
+  const [attachment, setAttachment] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
-  const reviewable =
-    canReview &&
-    !stage.locked &&
-    stage.status === 'submitted'
-  async function send(event, target, body) {
-    event.preventDefault()
+  const [revisionNoteError, setRevisionNoteError] = useState(false)
+  const [revisionNoteShake, setRevisionNoteShake] = useState(0)
+  const [approvalConfirmationOpen, setApprovalConfirmationOpen] =
+    useState(false)
+  const noteRef = useRef(null)
+  const reviewable = canReview && !stage.locked && stage.status === 'submitted'
+  const commentable = Boolean(stage.submission_id)
+  const submittedAction = reviewable ? action : 'comment'
+
+  useEffect(
+    () => () => {
+      if (attachment?.previewUrl) URL.revokeObjectURL(attachment.previewUrl)
+    },
+    [attachment],
+  )
+
+  function showRevisionNoteError() {
+    setRevisionNoteError(true)
+    setRevisionNoteShake((attempt) => attempt + 1)
+    window.requestAnimationFrame(() => noteRef.current?.focus())
+  }
+
+  function handleReviewSubmitClick(event) {
+    if (submittedAction === 'request-revision' && !note.trim()) {
+      event.preventDefault()
+      showRevisionNoteError()
+    }
+  }
+
+  async function submitReview() {
     setBusy(true)
     setError(null)
     try {
-      let payload = body
-      if (target === 'comments') {
-        payload = new FormData()
-        payload.append('body', body.body)
-        if (commentFile) payload.append('file', commentFile)
+      const payload = new FormData()
+      if (submittedAction === 'comment') {
+        payload.append('body', note.trim())
+      } else if (note.trim()) {
+        payload.append('note', note.trim())
       }
+      if (attachment) payload.append('file', attachment.file)
+      const target =
+        submittedAction === 'comment'
+          ? 'comments'
+          : submittedAction === 'request-revision'
+            ? 'request-revision'
+            : 'approve'
       await apiRequest(`/advisor/stages/${stage.submission_id}/${target}`, {
         method: 'POST',
         body: payload,
       })
-      setAction('')
-      setComment('')
-      setCommentFile(null)
       setNote('')
+      setAttachment(null)
+      setAction('comment')
       onDone()
     } catch (failure) {
       setError(failure)
@@ -50,142 +150,201 @@ function ReviewActions({ stage, canReview, onDone }) {
       setBusy(false)
     }
   }
+
+  function send(event) {
+    event.preventDefault()
+    if (submittedAction === 'request-revision' && !note.trim()) {
+      showRevisionNoteError()
+      return
+    }
+    if (submittedAction === 'approve') {
+      setApprovalConfirmationOpen(true)
+      return
+    }
+    void submitReview()
+  }
+
+  function confirmApproval() {
+    setApprovalConfirmationOpen(false)
+    void submitReview()
+  }
+
   return (
     <section className="wf-panel">
-      <h2>Review Advisor</h2>
+      <h2>Advisor review</h2>
       <Feedback error={error} />
       {!canReview && (
         <p>
-          Akses baca. Keputusan form hanya dapat dibuat oleh Advisor kelompok
-          atau Super Admin.
+          Read-only access. Form decisions can only be made by the group's
+          advisor or a Super Admin.
         </p>
       )}
       {canReview && !reviewable && (
         <p>
           {stage.status === 'approved'
-            ? 'Form sudah disetujui.'
-            : 'Keputusan tersedia setelah kelompok mengirim form ini.'}
+            ? 'This form has already been approved.'
+            : 'A decision is available after the group submits this form.'}
         </p>
       )}
-      {reviewable &&
-        (!action ? (
-          <div className="wf-review-actions">
-            <button
-              className="wf-button wf-primary"
-              type="button"
-              onClick={() => setAction('approve')}
-              disabled={!stage.checklist.complete}
-            >
-              Setujui form
-            </button>
-            <button
-              className="wf-danger-outline"
-              type="button"
-              onClick={() => setAction('request-revision')}
-            >
-              Minta revisi
-            </button>
-            {!stage.checklist.complete && (
-              <p className="wf-danger">
-                Dokumen wajib belum lengkap. Minta kelompok melengkapi
-                dokumennya.
-              </p>
-            )}
-          </div>
-        ) : (
-          <form
-            className="wf-form wf-confirm"
-            onSubmit={(event) => void send(event, action, { note })}
-          >
-            <h3>
-              {action === 'approve'
-                ? 'Konfirmasi persetujuan'
-                : 'Permintaan revisi'}
-            </h3>
-            <p>
-              {action === 'approve'
-                ? 'Persetujuan membuka form berikutnya. Jika ini form aktif terakhir, proyek akan diterbitkan.'
-                : 'Jelaskan bagian yang harus diperbaiki oleh kelompok.'}
-            </p>
-            <label>
-              Catatan {action === 'approve' ? '(opsional)' : '(wajib)'}
-              <textarea
-                required={action !== 'approve'}
-                rows={4}
-                maxLength={2000}
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-                disabled={busy}
-              />
-            </label>
-            <div className="wf-actions">
-              <button
-                className="wf-button wf-primary"
-                type="submit"
-                disabled={busy || (action !== 'approve' && !note.trim())}
-              >
-                {busy
-                  ? 'Menyimpan…'
-                  : action === 'approve'
-                    ? 'Konfirmasi setujui'
-                    : 'Kirim revisi'}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setAction('')}
-              >
-                Batal
-              </button>
-            </div>
-          </form>
-        ))}
-      {stage.submission_id && (
+      {reviewable && (
+        <p>
+          Approval opens the next form. If this is the last active form, the
+          project will be published.
+        </p>
+      )}
+      {!stage.checklist.complete && reviewable && (
+        <p className="wf-danger">
+          Required documents are incomplete. This form cannot be approved until
+          all documents have been uploaded.
+        </p>
+      )}
+      {(reviewable || commentable) && (
         <form
-          className="wf-form wf-comment-form"
-          onSubmit={(event) => void send(event, 'comments', { body: comment })}
+          className="wf-form wf-review-form"
+          onSubmit={(event) => void send(event)}
         >
+          {reviewable && (
+            <label>
+              Action
+              <select
+                className={`wf-review-action-select wf-review-action-${action}`}
+                value={action}
+                onChange={(event) => {
+                  setAction(event.target.value)
+                  setRevisionNoteError(false)
+                }}
+                disabled={busy}
+              >
+                <option
+                  className="wf-review-action-option-comment"
+                  value="comment"
+                >
+                  Send comment
+                </option>
+                <option
+                  className="wf-review-action-option-revision"
+                  value="request-revision"
+                >
+                  Request revision
+                </option>
+                <option
+                  className="wf-review-action-option-approve"
+                  value="approve"
+                  disabled={!stage.checklist.complete}
+                >
+                  Approve form
+                </option>
+              </select>
+            </label>
+          )}
           <label>
-            Komentar form
+            {submittedAction === 'comment'
+              ? 'Form comment'
+              : submittedAction === 'request-revision'
+                ? 'Items to revise'
+                : 'Approval note (optional)'}
             <textarea
-              required
-              rows={3}
+              ref={noteRef}
+              key={
+                submittedAction === 'request-revision'
+                  ? revisionNoteShake
+                  : 'review-note'
+              }
+              className={
+                submittedAction === 'request-revision' && revisionNoteError
+                  ? 'wf-review-note-shake'
+                  : undefined
+              }
+              required={submittedAction === 'comment'}
+              aria-invalid={
+                submittedAction === 'request-revision' && revisionNoteError
+              }
+              aria-describedby={
+                submittedAction === 'request-revision' && revisionNoteError
+                  ? 'revision-note-error'
+                  : undefined
+              }
+              rows={4}
               maxLength={2000}
-              value={comment}
-              onChange={(event) => setComment(event.target.value)}
+              value={note}
+              onChange={(event) => {
+                setNote(event.target.value)
+                if (event.target.value.trim()) setRevisionNoteError(false)
+              }}
               disabled={busy}
             />
           </label>
+          {submittedAction === 'request-revision' && revisionNoteError && (
+            <p className="wf-danger" id="revision-note-error" role="alert">
+              Describe the items to revise before submitting.
+            </p>
+          )}
           <label>
-            Lampiran (opsional)
+            Attachment (optional)
             <input
-              key={commentFile?.name || 'empty-comment-file'}
+              key={attachment?.file?.name || 'empty-review-attachment'}
               type="file"
               accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.doc,.docx,application/pdf,image/png,image/jpeg,image/webp,text/plain,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
               disabled={busy}
               onChange={(event) => {
                 const file = event.target.files?.[0] || null
                 if (file && file.size > 20 * 1024 * 1024) {
-                  setError(new Error('Lampiran maksimal 20 MB.'))
-                  setCommentFile(null)
+                  event.currentTarget.value = ''
+                  setError(new Error('Attachments must be 20 MB or smaller.'))
+                  setAttachment(null)
                   return
                 }
                 setError(null)
-                setCommentFile(file)
+                setAttachment(
+                  file
+                    ? {
+                        file,
+                        previewUrl: file.type.startsWith('image/')
+                          ? URL.createObjectURL(file)
+                          : null,
+                      }
+                    : null,
+                )
               }}
             />
             <span className="wf-muted">
-              PDF, image, DOC/DOCX, or TXT · maximum 20 MB
+              Attach a PDF, image, DOC/DOCX, or TXT file · 20 MB maximum
             </span>
           </label>
-          {commentFile && (
-            <p className="wf-muted">Selected: {commentFile.name}</p>
+          {attachment && (
+            <ReviewAttachmentPreview
+              file={attachment.file}
+              previewUrl={attachment.previewUrl}
+              onRemove={() => setAttachment(null)}
+              disabled={busy}
+            />
           )}
-          <button type="submit" disabled={busy || !comment.trim()}>
-            Kirim komentar
+          <button
+            className={`wf-button wf-review-submit wf-review-submit-${submittedAction}`}
+            type="submit"
+            onClick={handleReviewSubmitClick}
+            disabled={
+              busy ||
+              (submittedAction === 'comment' && !note.trim()) ||
+              (submittedAction === 'approve' && !stage.checklist.complete)
+            }
+          >
+            {busy
+              ? 'Saving…'
+              : submittedAction === 'approve'
+                ? 'Approve form'
+                : submittedAction === 'request-revision'
+                  ? 'Send revision request'
+                  : 'Send comment'}
           </button>
         </form>
       )}
+      <ApprovalConfirmation
+        open={approvalConfirmationOpen}
+        busy={busy}
+        onCancel={() => setApprovalConfirmationOpen(false)}
+        onConfirm={confirmApproval}
+      />
     </section>
   )
 }
@@ -213,7 +372,7 @@ function ChangeRequests({ requests, canReview, onDone }) {
   if (!requests.length) return null
   return (
     <section className="wf-panel">
-      <h2>Permintaan perubahan</h2>
+      <h2>Change requests</h2>
       <Feedback error={error} />
       {requests.map((request) => (
         <article key={request.id} className="wf-activity">
@@ -221,21 +380,21 @@ function ChangeRequests({ requests, canReview, onDone }) {
             {request.requested_by_name} · {request.status}
           </strong>
           <p>{request.reason}</p>
-          {request.review_note && <p>Keputusan: {request.review_note}</p>}
+          {request.review_note && <p>Decision: {request.review_note}</p>}
           {canReview && request.status === 'pending' && (
             <form
               className="wf-form"
               onSubmit={(event) => void decide(event, request.id)}
             >
               <label>
-                Keputusan
+                Decision
                 <select name="decision" disabled={busy}>
-                  <option value="approve">Setujui perubahan</option>
-                  <option value="reject">Tolak perubahan</option>
+                  <option value="approve">Approve change</option>
+                  <option value="reject">Reject change</option>
                 </select>
               </label>
               <label>
-                Catatan
+                Note
                 <textarea
                   name="note"
                   rows={2}
@@ -244,7 +403,7 @@ function ChangeRequests({ requests, canReview, onDone }) {
                 />
               </label>
               <button type="submit" disabled={busy}>
-                Simpan keputusan
+                Save decision
               </button>
             </form>
           )}
@@ -262,7 +421,7 @@ export default function AdvisorReview() {
   const [search, setSearch] = useSearchParams()
   if (resource.error)
     return <Feedback error={resource.error} retry={resource.reload} />
-  if (!resource.payload) return <p role="status">Memuat dokumen kelompok…</p>
+  if (!resource.payload) return <p role="status">Loading group documents…</p>
   const { project, stages, capabilities, upload_limits, change_requests } =
     resource.payload.data
   const stage =
@@ -281,11 +440,11 @@ export default function AdvisorReview() {
     <div className="wf-page">
       <title>{`Review ${project.team_name || 'Capstone'} | President University`}</title>
       <Link className="wf-back" to="/advisor">
-        Kembali ke daftar kelompok
+        Back to groups
       </Link>
       <header className="wf-heading">
         <p className="wf-eyebrow">
-          {project.team_name || 'Kelompok capstone'} · Advisor review
+          {project.team_name || 'Capstone team'} · Advisor review
         </p>
         <div className="wf-title-row">
           <h1>{project.title}</h1>
@@ -295,7 +454,7 @@ export default function AdvisorReview() {
       </header>
       <nav
         className="wf-form-navigation"
-        aria-label="Pilih form untuk direview"
+        aria-label="Select a form to review"
       >
         {stages.map((item) => (
           <Link
@@ -330,9 +489,9 @@ export default function AdvisorReview() {
                   <Status value={stage.status} />
                 </div>
                 <Deadline stage={stage} />
-                <h3>Catatan kelompok</h3>
+                <h3>Group notes</h3>
                 <p className="wf-pre-wrap">
-                  {stage.data.summary || 'Belum ada catatan.'}
+                  {stage.data.summary || 'No notes yet.'}
                 </p>
                 {stage.stage_no === 4 && safeVideo && (
                   <a
@@ -341,7 +500,7 @@ export default function AdvisorReview() {
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    Buka video Form 4
+                    Open Form 4 video
                   </a>
                 )}
                 {stage.stage_no === 5 && safeGithub && (
@@ -351,7 +510,7 @@ export default function AdvisorReview() {
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    Buka GitHub / Source Code
+                    Open GitHub / Source code
                   </a>
                 )}
               </section>
@@ -381,7 +540,7 @@ export default function AdvisorReview() {
           </div>
         </>
       ) : (
-        <p>Belum ada form yang dikonfigurasi.</p>
+        <p>No forms have been configured.</p>
       )}
     </div>
   )

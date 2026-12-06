@@ -18,11 +18,19 @@ import {
 } from './components.jsx'
 
 const STAGE_STATUS_LABELS = {
-  not_started: 'Belum mulai',
+  not_started: 'Not started',
   draft: 'Draft',
-  submitted: 'Diajukan',
-  revision_needed: 'Perlu revisi',
-  approved: 'Disetujui',
+  submitted: 'Submitted',
+  revision_needed: 'Revision needed',
+  approved: 'Approved',
+}
+
+function formatStatus(value) {
+  return (
+    STAGE_STATUS_LABELS[value] ||
+    statusNames[value] ||
+    value.replace(/_/g, ' ')
+  )
 }
 
 async function openProtectedDocument(docId) {
@@ -54,8 +62,8 @@ function ProjectEditor({ project, mode, staff, onClose, onSaved }) {
       await adminRequest(path, { method: unpublish ? 'POST' : 'PATCH', body })
       onSaved(
         mode === 'advisor'
-          ? 'Pembimbing proyek diperbarui.'
-          : 'Status proyek diperbarui.',
+          ? 'Project advisor updated.'
+          : 'Project status updated.',
       )
     } catch (failure) {
       setError(failure)
@@ -66,7 +74,7 @@ function ProjectEditor({ project, mode, staff, onClose, onSaved }) {
 
   return (
     <Modal
-      title={mode === 'advisor' ? 'Ganti pembimbing' : 'Override status proyek'}
+      title={mode === 'advisor' ? 'Change advisor' : 'Override project status'}
       busy={busy}
       onClose={onClose}
     >
@@ -75,7 +83,7 @@ function ProjectEditor({ project, mode, staff, onClose, onSaved }) {
         <Notice error={error} />
         {mode === 'advisor' ? (
           <div>
-            <label htmlFor="project-advisor">Dosen pembimbing</label>
+            <label htmlFor="project-advisor">Project advisor</label>
             <select
               id="project-advisor"
               name="advisor_id"
@@ -86,7 +94,7 @@ function ProjectEditor({ project, mode, staff, onClose, onSaved }) {
               }
               required
             >
-              <option value="">Pilih staff / dosen aktif</option>
+              <option value="">Select an active advisor</option>
               {staff.map((person) => (
                 <option key={person.id} value={person.id}>
                   {person.name}
@@ -97,26 +105,26 @@ function ProjectEditor({ project, mode, staff, onClose, onSaved }) {
         ) : (
           <>
             <div>
-              <label htmlFor="project-status">Status baru</label>
+              <label htmlFor="project-status">New status</label>
               <select
                 id="project-status"
                 name="status"
                 required
                 defaultValue=""
               >
-                <option value="">Pilih status</option>
+                <option value="">Select a status</option>
                 {Object.entries(statusNames).map(([value, label]) => (
                   <option key={value} value={value}>
-                    {value === 'approved' ? 'Setujui dan terbitkan' : label}
+                    {value === 'approved' ? 'Approve and publish' : label}
                   </option>
                 ))}
                 {project.is_published && (
-                  <option value="unpublish">Batalkan publikasi (Take down)</option>
+                  <option value="unpublish">Take down from catalog</option>
                 )}
               </select>
             </div>
             <div>
-              <label htmlFor="project-reason">Alasan perubahan</label>
+              <label htmlFor="project-reason">Reason for change</label>
               <textarea
                 id="project-reason"
                 name="reason"
@@ -126,8 +134,8 @@ function ProjectEditor({ project, mode, staff, onClose, onSaved }) {
               />
             </div>
             <p className="admin-help">
-              Status Disetujui dan Terbit akan memublikasikan proyek ke katalog.
-              Setiap perubahan dicatat dalam audit.
+              Approving and publishing makes the project visible in the catalog.
+              All changes are recorded in the audit log.
             </p>
           </>
         )}
@@ -140,27 +148,27 @@ function ProjectEditor({ project, mode, staff, onClose, onSaved }) {
 function ProjectHistory({ project, onClose }) {
   const history = useApiResource(`/admin/projects/${project.id}/history`)
   return (
-    <Modal title="Riwayat administrasi proyek" onClose={onClose}>
+    <Modal title="Project administration history" onClose={onClose}>
       <p className="admin-help">{project.title}</p>
       <ResourceState resource={history} />
       {history.payload && (
         <ul className="admin-history">
           {!history.payload.data.length && (
-            <li>Belum ada perubahan dari panel Admin.</li>
+            <li>No changes have been made from the Admin panel.</li>
           )}
           {history.payload.data.map((entry) => (
             <li key={entry.id}>
               <strong>
                 {entry.action === 'projects.status_overridden'
-                  ? 'Status diperbarui'
-                  : 'Pembimbing diganti'}
+                  ? 'Status updated'
+                  : 'Advisor changed'}
               </strong>
               <span className="admin-cell-secondary">
                 {entry.actor_name} — {formatDate(entry.created_at)}
               </span>
               {entry.details.reason && <p>{entry.details.reason}</p>}
               <details>
-                <summary>Lihat perubahan</summary>
+                <summary>View changes</summary>
                 <pre>{JSON.stringify(entry.details, null, 2)}</pre>
               </details>
             </li>
@@ -202,11 +210,11 @@ function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
   async function submit(event) {
     event.preventDefault()
     if (!newDeadline) {
-      setError(new Error('Pilih tanggal dan waktu perpanjangan (WIB).'))
+      setError(new Error('Select an extension date and time (WIB).'))
       return
     }
     if (!reason.trim()) {
-      setError(new Error('Alasan perpanjangan wajib diisi.'))
+      setError(new Error('An extension reason is required.'))
       return
     }
     const iso = wibInputToIso(newDeadline)
@@ -214,7 +222,7 @@ function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
     if (stage.deadline && new Date(iso) < new Date(stage.deadline)) {
       setError(
         new Error(
-          'Soft deadline baru tidak boleh lebih awal dari soft deadline saat ini.',
+          'The new soft deadline cannot be earlier than the current soft deadline.',
         ),
       )
       return
@@ -222,7 +230,7 @@ function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
     if (hardIso && new Date(hardIso) < new Date(iso)) {
       setError(
         new Error(
-          'Hard deadline baru tidak boleh lebih awal dari soft deadline baru.',
+          'The new hard deadline cannot be earlier than the new soft deadline.',
         ),
       )
       return
@@ -238,7 +246,7 @@ function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
     if (!softAdvanced && !hardAdvanced) {
       setError(
         new Error(
-          'Perpanjang minimal soft deadline atau hard deadline lebih lambat dari batas saat ini.',
+          'Extend the soft or hard deadline beyond its current value.',
         ),
       )
       return
@@ -259,7 +267,7 @@ function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
         },
       )
       onExtended(
-        `Deadline & batas upload Form ${stage.stage_no} berhasil diperpanjang.`,
+        `Deadlines and upload cutoff for Form ${stage.stage_no} extended.`,
       )
     } catch (failure) {
       setError(failure)
@@ -270,20 +278,20 @@ function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
 
   return (
     <Modal
-      title={`Perpanjang deadline Form ${stage.stage_no}`}
+      title={`Extend Form ${stage.stage_no} deadlines`}
       busy={busy}
       onClose={onClose}
     >
       <p className="admin-help">
-        Soft deadline saat ini: <strong>{formatWibDate(stage.deadline)}</strong>
+        Current soft deadline: <strong>{formatWibDate(stage.deadline)}</strong>
         <br />
-        Hard deadline saat ini:{' '}
+        Current hard deadline:{' '}
         <strong>{formatWibDate(stage.hard_deadline)}</strong>
       </p>
       <form className="admin-form" onSubmit={submit}>
         <Notice error={error} />
         <div>
-          <label htmlFor="ext-deadline">Soft deadline baru (WIB)</label>
+          <label htmlFor="ext-deadline">New soft deadline (WIB)</label>
           <input
             id="ext-deadline"
             type="datetime-local"
@@ -294,7 +302,7 @@ function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
         </div>
         <div>
           <label htmlFor="ext-hard-deadline">
-            Hard deadline / tutup upload baru (WIB)
+            New hard deadline / upload cutoff (WIB)
           </label>
           <input
             id="ext-hard-deadline"
@@ -308,12 +316,12 @@ function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
             }}
           />
           <p className="admin-help">
-            Default +7 hari (± 1 minggu) dari soft deadline baru agar grup dapat
-            mengunggah kembali.
+            Defaults to 7 days after the new soft deadline, allowing the group
+            to submit files during the extension.
           </p>
         </div>
         <div>
-          <label htmlFor="ext-reason">Alasan perpanjangan</label>
+          <label htmlFor="ext-reason">Reason for extension</label>
           <textarea
             id="ext-reason"
             rows={3}
@@ -321,18 +329,18 @@ function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
             required
             value={reason}
             onChange={(event) => setReason(event.target.value)}
-            placeholder="Contoh: Kendala teknis atau izin sakit anggota tim"
+            placeholder="e.g. Technical issues or a team member's medical leave"
           />
         </div>
         <p className="admin-help">
-          Perpanjangan hanya mengubah perhitungan penalti untuk form yang belum
-          dikumpulkan. Form yang sudah telat dikumpulkan tetap mencatat riwayat
-          sebelumnya.
+          The extension only changes the penalty calculation for forms that
+          have not been submitted. Previously submitted late forms retain their
+          original history.
         </p>
         <FormActions
           busy={busy}
           onCancel={onClose}
-          label="Konfirmasi perpanjangan"
+          label="Confirm extension"
         />
       </form>
     </Modal>
@@ -347,7 +355,7 @@ function TakeDownModal({ project, onClose, onSaved }) {
   async function submit(event) {
     event.preventDefault()
     if (!reason.trim()) {
-      setError(new Error('Alasan take down wajib diisi.'))
+      setError(new Error('A take-down reason is required.'))
       return
     }
     setBusy(true)
@@ -357,7 +365,7 @@ function TakeDownModal({ project, onClose, onSaved }) {
         method: 'POST',
         body: { reason: reason.trim() },
       })
-      onSaved('Proyek diturunkan dari katalog publik.')
+      onSaved('Project removed from the public catalog.')
     } catch (failure) {
       setError(failure)
     } finally {
@@ -366,12 +374,12 @@ function TakeDownModal({ project, onClose, onSaved }) {
   }
 
   return (
-    <Modal title="Take down proyek terbit" busy={busy} onClose={onClose}>
+    <Modal title="Take down published project" busy={busy} onClose={onClose}>
       <p className="admin-help">{project.title}</p>
       <form className="admin-form" onSubmit={submit}>
         <Notice error={error} />
         <div>
-          <label htmlFor="td-reason">Alasan take down</label>
+          <label htmlFor="td-reason">Reason for take down</label>
           <textarea
             id="td-reason"
             rows={3}
@@ -384,7 +392,7 @@ function TakeDownModal({ project, onClose, onSaved }) {
         <FormActions
           busy={busy}
           onCancel={onClose}
-          label="Take down proyek"
+          label="Take down project"
         />
       </form>
     </Modal>
@@ -417,7 +425,7 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
   }
 
   return (
-    <Modal title="Detail grup & proyek" busy={false} onClose={onClose}>
+    <Modal title="Group & project details" busy={false} onClose={onClose}>
       <ResourceState resource={detail} />
       <Notice error={docError} message={notice} />
 
@@ -427,12 +435,12 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
             <div>
               <h3>{data.project.title}</h3>
               <p className="admin-help">
-                Tim: <strong>{data.project.team_name || 'Belum diisi'}</strong>{' '}
-                • Pembimbing:{' '}
+                Team: <strong>{data.project.team_name || 'Not provided'}</strong>{' '}
+                • Advisor:{' '}
                 <strong>
-                  {data.project.advisor?.name || 'Belum ditentukan'}
+                  {data.project.advisor?.name || 'Not assigned'}
                 </strong>{' '}
-                • Tahun ajaran {data.project.period.academic_year}
+                • Academic year {data.project.period.academic_year}
               </p>
             </div>
             {data.project.is_published && (
@@ -447,14 +455,14 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
           </div>
 
           <div className="admin-group-members">
-            <strong>Anggota tim:</strong>{' '}
+            <strong>Team members:</strong>{' '}
             {data.project.members
-              .map((m) => `${m.name}${m.is_leader ? ' (Ketua)' : ''}`)
+              .map((m) => `${m.name}${m.is_leader ? ' (Leader)' : ''}`)
               .join(', ')}
             {data.project.github_url &&
               /^https?:\/\//i.test(data.project.github_url) && (
                 <div style={{ marginTop: '6px' }}>
-                  <strong>GitHub / Source Code:</strong>{' '}
+                  <strong>GitHub / Source code:</strong>{' '}
                   <a
                     href={data.project.github_url}
                     target="_blank"
@@ -466,7 +474,7 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
               )}
           </div>
 
-          <div className="admin-stage-tabs" role="tablist" aria-label="Pilih form">
+          <div className="admin-stage-tabs" role="tablist" aria-label="Select a form">
             {data.stages.map((stage) => (
               <button
                 key={stage.stage_no}
@@ -480,7 +488,7 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
               >
                 Form {stage.stage_no}
                 {(stage.penalty.applied || stage.overdue) && (
-                  <span className="admin-late-dot" title="Terlambat" />
+                  <span className="admin-late-dot" title="Late" />
                 )}
               </button>
             ))}
@@ -501,16 +509,16 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
                       {STAGE_STATUS_LABELS[activeStage.status] ||
                         activeStage.status}
                     </span>{' '}
-                    {activeStage.locked && '• Terkunci'}
+                    {activeStage.locked && '• Locked'}
                     {activeStage.past_hard_deadline &&
-                      ' • Upload ditutup (lewat hard deadline)'}
+                      ' • Uploads closed (past the hard deadline)'}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setExtendingStage(activeStage)}
                 >
-                  Perpanjang deadline
+                  Extend deadlines
                 </button>
               </div>
 
@@ -521,47 +529,47 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
                   </span>
                   <strong>Soft: {formatWibDate(activeStage.deadline)}</strong>
                   <span className="admin-cell-secondary">
-                    Hard (tutup upload):{' '}
+                    Hard (upload cutoff):{' '}
                     <strong>{formatWibDate(activeStage.hard_deadline)}</strong>
                   </span>
                   {activeStage.deadline_source && (
                     <span className="admin-cell-secondary">
                       Sumber:{' '}
                       {activeStage.deadline_source === 'extension'
-                        ? 'Perpanjangan grup'
-                        : 'Deadline periode'}
+                        ? 'Group extension'
+                        : 'Period deadline'}
                     </span>
                   )}
                 </div>
                 <div>
-                  <span className="admin-cell-secondary">Status keterlambatan</span>
+                  <span className="admin-cell-secondary">Deadline status</span>
                   {activeStage.past_hard_deadline ? (
                     <strong className="admin-danger">
-                      Tutup upload (lewat hard deadline)
+                      Uploads closed (past the hard deadline)
                     </strong>
                   ) : activeStage.penalty.applied ? (
                     <strong className="admin-danger">
-                      Terlambat — Penalti {activeStage.penalty.percent}%
+                      Late — {activeStage.penalty.percent}% penalty
                     </strong>
                   ) : activeStage.overdue ? (
                     <strong className="admin-danger">
-                      Melewati soft deadline (proyeksi penalti{' '}
+                      Past soft deadline (projected penalty:{' '}
                       {activeStage.penalty.percent}%)
                     </strong>
                   ) : (
-                    <strong>Tepat waktu (0%)</strong>
+                    <strong>On time (0%)</strong>
                   )}
                 </div>
               </div>
 
               <div className="admin-subsection">
                 <strong>
-                  Dokumen ({activeStage.documents.length})
+                  Documents ({activeStage.documents.length})
                   {activeStage.checklist && (
                     <span className="admin-cell-secondary">
                       {' '}
-                      • Checklist wajib: {activeStage.checklist.completed_count}/
-                      {activeStage.checklist.required_count} lengkap
+                      • Required checklist: {activeStage.checklist.completed_count}/
+                      {activeStage.checklist.required_count} complete
                     </span>
                   )}
                 </strong>
@@ -574,13 +582,13 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
                       >
                         {item.doc_type}
                         {item.member_name ? ` (${item.member_name})` : ''}:{' '}
-                        {item.complete ? 'Lengkap' : 'Belum'}
+                        {item.complete ? 'Complete' : 'Missing'}
                       </span>
                     ))}
                   </div>
                 )}
                 {activeStage.documents.length === 0 ? (
-                  <p className="admin-help">Belum ada dokumen aktif.</p>
+                  <p className="admin-help">No active documents.</p>
                 ) : (
                   <ul className="admin-doc-list">
                     {activeStage.documents.map((doc) => (
@@ -591,14 +599,14 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
                             v{doc.version} •{' '}
                             {doc.size_bytes
                               ? `${(doc.size_bytes / (1024 * 1024)).toFixed(2)} MB`
-                              : 'ukuran tidak tersedia'}
+                              : 'size unavailable'}
                           </span>
                         </div>
                         <button
                           type="button"
                           onClick={() => handleViewDoc(doc.id)}
                         >
-                          Buka PDF
+                          Open file
                         </button>
                       </li>
                     ))}
@@ -611,7 +619,7 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
                   Riwayat perpanjangan ({activeStage.extensions.length})
                 </strong>
                 {activeStage.extensions.length === 0 ? (
-                  <p className="admin-help">Belum ada perpanjangan deadline.</p>
+                  <p className="admin-help">No deadline extensions.</p>
                 ) : (
                   <ul className="admin-history">
                     {activeStage.extensions.map((ext) => (
@@ -623,7 +631,7 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
                             : ''}
                         </strong>
                         <span className="admin-cell-secondary">
-                          Oleh {ext.granted_by_name || 'Admin'}
+                          By {ext.granted_by_name || 'Admin'}
                         </span>
                         <p>{ext.reason}</p>
                       </li>
@@ -633,18 +641,19 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
               </div>
 
               <div className="admin-subsection">
-                <strong>Riwayat status ({activeStage.history.length})</strong>
+                <strong>Status history ({activeStage.history.length})</strong>
                 {activeStage.history.length === 0 ? (
-                  <p className="admin-help">Belum ada perubahan status.</p>
+                  <p className="admin-help">No status changes.</p>
                 ) : (
                   <ul className="admin-history">
                     {activeStage.history.map((entry) => (
                       <li key={entry.id}>
                         <strong>
-                          {entry.from_status} → {entry.to_status}
+                          {formatStatus(entry.from_status)} →{' '}
+                          {formatStatus(entry.to_status)}
                         </strong>
                         <span className="admin-cell-secondary">
-                          {entry.changed_by_name || 'Sistem'} —{' '}
+                          {entry.changed_by_name || 'System'} —{' '}
                           {formatWibDate(entry.created_at)}
                         </span>
                         {entry.note && <p>{entry.note}</p>}
@@ -659,7 +668,7 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
           {data.change_requests.length > 0 && (
             <div className="admin-subsection">
               <strong>
-                Permintaan revisi setelah publikasi (
+                Revision requests after publication (
                 {data.change_requests.length})
               </strong>
               <ul className="admin-history">
@@ -670,7 +679,7 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
                     <p>{cr.reason}</p>
                     {cr.review_note && (
                       <span className="admin-cell-secondary">
-                        Catatan: {cr.review_note}
+                        Note: {cr.review_note}
                       </span>
                     )}
                   </li>
@@ -682,10 +691,10 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
           {data.peer_review?.questionnaire && (
             <div className="admin-subsection">
               <strong>
-                Ringkasan Peer Review ({data.peer_review.questionnaire.title})
+                Peer review summary ({data.peer_review.questionnaire.title})
               </strong>
               {data.peer_review.summary.length === 0 ? (
-                <p className="admin-help">Belum ada anggota.</p>
+                <p className="admin-help">No team members.</p>
               ) : (
                 <ul className="admin-doc-list">
                   {data.peer_review.summary.map((member) => (
@@ -693,13 +702,13 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
                       <div>
                         <span>{member.name}</span>
                         <span className="admin-cell-secondary">
-                          {member.response_count} ulasan
+                          {member.response_count} reviews
                         </span>
                       </div>
                       <strong>
                         {member.overall_average != null
-                          ? `Rata-rata ${member.overall_average}`
-                          : 'Belum dinilai'}
+                          ? `Average: ${member.overall_average}`
+                          : 'Not rated'}
                       </strong>
                     </li>
                   ))}
@@ -709,7 +718,7 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
               {data.peer_review.responses?.length > 0 && (
                 <details>
                   <summary>
-                    Lihat rincian ulasan &amp; jawaban essay (
+                    View review details &amp; essay answers (
                     {data.peer_review.responses.length})
                   </summary>
                   <ul className="admin-history">
@@ -741,7 +750,7 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
                         )}
                         {resp.comments && (
                           <p className="admin-cell-secondary">
-                            Catatan: {resp.comments}
+                            Comments: {resp.comments}
                           </p>
                         )}
                       </li>
@@ -804,10 +813,10 @@ export default function ProjectsPage() {
     <section aria-labelledby="admin-projects-title">
       <div className="admin-section-heading">
         <div>
-          <h2 id="admin-projects-title">Grup &amp; Proyek Capstone</h2>
+          <h2 id="admin-projects-title">Capstone Groups &amp; Projects</h2>
           <p>
-            Kelola kelompok, dosen pembimbing, status publikasi, progres 5 form,
-            penalti keterlambatan, dan perpanjangan deadline.
+            Manage groups, advisors, publication status, form progress, late
+            penalties, and deadline extensions.
           </p>
         </div>
       </div>
@@ -823,18 +832,18 @@ export default function ProjectsPage() {
         }}
       >
         <div className="admin-search">
-          <label htmlFor="projects-keyword">Judul atau tim</label>
+          <label htmlFor="projects-keyword">Project title or team</label>
           <input
             id="projects-keyword"
             type="search"
             name="keyword"
-            placeholder="Cari grup atau proyek"
+            placeholder="Search groups or projects"
           />
         </div>
         <div>
-          <label htmlFor="projects-advisor">Pembimbing</label>
+          <label htmlFor="projects-advisor">Advisor</label>
           <select id="projects-advisor" name="advisor_id">
-            <option value="">Semua pembimbing</option>
+            <option value="">All advisors</option>
             {(lookup.payload?.data.staff || []).map((person) => (
               <option key={person.id} value={person.id}>
                 {person.name}
@@ -843,9 +852,9 @@ export default function ProjectsPage() {
           </select>
         </div>
         <div>
-          <label htmlFor="projects-period">Tahun ajaran</label>
+          <label htmlFor="projects-period">Academic year</label>
           <select id="projects-period" name="period_id">
-            <option value="">Semua tahun ajaran</option>
+            <option value="">All academic years</option>
             {(periods.payload?.data || []).map((period) => (
               <option key={period.id} value={period.id}>
                 {period.academic_year}
@@ -856,7 +865,7 @@ export default function ProjectsPage() {
         <div>
           <label htmlFor="projects-status">Status</label>
           <select id="projects-status" name="status">
-            <option value="">Semua status</option>
+            <option value="">All statuses</option>
             {Object.entries(statusNames).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
@@ -864,7 +873,7 @@ export default function ProjectsPage() {
             ))}
           </select>
         </div>
-        <button type="submit">Cari</button>
+        <button type="submit">Search</button>
       </form>
 
       <Notice message={message} />
@@ -877,16 +886,16 @@ export default function ProjectsPage() {
             className="admin-table-wrap"
             tabIndex={0}
             role="region"
-            aria-label="Tabel grup dan proyek capstone"
+            aria-label="Capstone groups and projects table"
           >
             <table className="admin-table">
               <thead>
                 <tr>
-                  <th>Grup &amp; Proyek</th>
-                  <th>Pembimbing</th>
+                  <th>Group &amp; Project</th>
+                  <th>Advisor</th>
                   <th>Status</th>
-                  <th>Form &amp; Penalti</th>
-                  <th>Aksi</th>
+                  <th>Forms &amp; Penalties</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -896,21 +905,21 @@ export default function ProjectsPage() {
                     <td>
                       <strong>{group.title}</strong>
                       <span className="admin-cell-secondary">
-                        {group.team_name || 'Tanpa nama tim'} • Tahun ajaran{' '}
+                        {group.team_name || 'Unnamed team'} • Academic year{' '}
                         {group.period.academic_year}
                       </span>
                       {group.members?.length > 0 && (
                         <span className="admin-cell-secondary">
-                          Anggota:{' '}
+                          Members:{' '}
                           {group.members.map((m) => m.name).join(', ')}
                         </span>
                       )}
                     </td>
                     <td>
-                      {group.advisor?.name || 'Belum ditentukan'}
+                      {group.advisor?.name || 'Not assigned'}
                       {group.advisor && !group.advisor.is_active && (
                         <span className="admin-cell-secondary admin-danger">
-                          Akun nonaktif
+                          Inactive account
                         </span>
                       )}
                     </td>
@@ -922,8 +931,8 @@ export default function ProjectsPage() {
                       </span>
                       <span className="admin-cell-secondary">
                         {group.is_published
-                          ? 'Tampil di katalog'
-                          : 'Belum dipublikasikan'}
+                          ? 'Visible in catalog'
+                          : 'Not published'}
                       </span>
                     </td>
                     <td>
@@ -939,7 +948,7 @@ export default function ProjectsPage() {
                             {stage.penalty.applied
                               ? ` (-${stage.penalty.percent}%)`
                               : stage.overdue
-                                ? ' (Terlambat)'
+                                ? ' (Late)'
                                 : ''}
                           </span>
                         ))}
@@ -955,7 +964,7 @@ export default function ProjectsPage() {
                             setActiveProjectId(group.id)
                           }}
                         >
-                          Detail &amp; Form
+                          Details &amp; Forms
                         </button>
                         <button
                           type="button"
@@ -964,9 +973,9 @@ export default function ProjectsPage() {
                             setMessage('')
                             setEditor({ project: group, mode: 'advisor' })
                           }}
-                          aria-label={`Ganti pembimbing ${group.title}`}
+                          aria-label={`Change advisor for ${group.title}`}
                         >
-                          Pembimbing
+                          Advisor
                         </button>
                         <button
                           type="button"
@@ -974,16 +983,16 @@ export default function ProjectsPage() {
                             setMessage('')
                             setEditor({ project: group, mode: 'status' })
                           }}
-                          aria-label={`Ubah status ${group.title}`}
+                          aria-label={`Change status for ${group.title}`}
                         >
                           Status
                         </button>
                         <button
                           type="button"
                           onClick={() => setHistory(group)}
-                          aria-label={`Riwayat ${group.title}`}
+                          aria-label={`History for ${group.title}`}
                         >
-                          Riwayat
+                          History
                         </button>
                       </div>
                     </td>

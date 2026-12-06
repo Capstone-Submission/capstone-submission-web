@@ -10,9 +10,9 @@ import {
 } from './components.jsx'
 
 const titles = {
-  categories: 'Kategori',
-  'study-programs': 'Program studi',
-  periods: 'Periode akademik',
+  categories: 'Categories',
+  'study-programs': 'Study programs',
+  periods: 'Academic periods',
 }
 
 function MasterEditor({ resource, record, onClose, onSaved }) {
@@ -35,7 +35,7 @@ function MasterEditor({ resource, record, onClose, onSaved }) {
         `/admin/${resource}${record.id ? '/' + record.id : ''}`,
         { method: record.id ? 'PATCH' : 'POST', body },
       )
-      onSaved('Data tersimpan.')
+      onSaved('Record saved.')
     } catch (failure) {
       setError(failure)
     } finally {
@@ -44,7 +44,7 @@ function MasterEditor({ resource, record, onClose, onSaved }) {
   }
   return (
     <Modal
-      title={`${record.id ? 'Ubah' : 'Tambah'} ${titles[resource].toLowerCase()}`}
+      title={`${record.id ? 'Edit' : 'Add'} ${titles[resource].toLowerCase()}`}
       busy={busy}
       onClose={onClose}
     >
@@ -53,7 +53,7 @@ function MasterEditor({ resource, record, onClose, onSaved }) {
         {resource === 'periods' ? (
           <>
             <div>
-              <label htmlFor="master-year">Tahun akademik</label>
+              <label htmlFor="master-year">Academic year</label>
               <input
                 id="master-year"
                 name="academic_year"
@@ -66,7 +66,7 @@ function MasterEditor({ resource, record, onClose, onSaved }) {
           </>
         ) : (
           <div>
-            <label htmlFor="master-name">Nama</label>
+            <label htmlFor="master-name">Name</label>
             <input
               id="master-name"
               name="name"
@@ -83,7 +83,7 @@ function MasterEditor({ resource, record, onClose, onSaved }) {
               type="checkbox"
               defaultChecked={record.is_active ?? true}
             />
-            Kategori aktif
+            Active category
           </label>
         )}
         <FormActions busy={busy} onCancel={onClose} />
@@ -103,7 +103,7 @@ function DeleteRecord({ resource, record, onClose, onSaved }) {
       await adminRequest(`/admin/${resource}/${record.id}`, {
         method: 'DELETE',
       })
-      onSaved(deactivate ? 'Kategori dinonaktifkan.' : 'Data dihapus.')
+      onSaved(deactivate ? 'Category deactivated.' : 'Record deleted.')
     } catch (failure) {
       setError(failure)
     } finally {
@@ -112,7 +112,7 @@ function DeleteRecord({ resource, record, onClose, onSaved }) {
   }
   return (
     <Modal
-      title={deactivate ? 'Nonaktifkan kategori' : 'Hapus data'}
+      title={deactivate ? 'Deactivate category' : 'Delete record'}
       busy={busy}
       onClose={onClose}
     >
@@ -122,14 +122,14 @@ function DeleteRecord({ resource, record, onClose, onSaved }) {
         </p>
         <p className="admin-help">
           {deactivate
-            ? 'Kategori ini akan dihapus dari pilihan kategori aktif.'
-            : 'Data dapat dihapus setelah relasinya dengan akun atau proyek dilepas.'}
+            ? 'This category will be removed from the active category options.'
+            : 'This record can be deleted after it is no longer linked to an account or project.'}
         </p>
         <Notice error={error} />
         <FormActions
           busy={busy}
           onCancel={onClose}
-          label={deactivate ? 'Nonaktifkan' : 'Hapus data'}
+          label={deactivate ? 'Deactivate' : 'Delete record'}
         />
       </form>
     </Modal>
@@ -152,7 +152,7 @@ export default function MasterDataPage({ resource }) {
       <div className="admin-section-heading">
         <div>
           <h2 id="master-title">{titles[resource]}</h2>
-          <p>Kelola pilihan yang digunakan pada data capstone.</p>
+          <p>Manage options used in capstone records.</p>
         </div>
         <button
           className="admin-primary"
@@ -162,7 +162,7 @@ export default function MasterDataPage({ resource }) {
             setEditor({})
           }}
         >
-          Tambah {titles[resource].toLowerCase()}
+          Add {titles[resource].toLowerCase()}
         </button>
       </div>
       <Notice message={message} />
@@ -178,9 +178,9 @@ export default function MasterDataPage({ resource }) {
             <thead>
               <tr>
                 <th>ID</th>
-                <th>{resource === 'periods' ? 'Tahun akademik' : 'Nama'}</th>
+                <th>{resource === 'periods' ? 'Academic year' : 'Name'}</th>
                 {resource === 'categories' && <th>Status</th>}
-                <th>Aksi</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -194,7 +194,7 @@ export default function MasterDataPage({ resource }) {
                     <strong>{record.name || record.academic_year}</strong>
                   </td>
                   {resource === 'categories' && (
-                    <td>{record.is_active ? 'Aktif' : 'Nonaktif'}</td>
+                    <td>{record.is_active ? 'Active' : 'Inactive'}</td>
                   )}
                   <td>
                     <div className="admin-row-actions">
@@ -204,9 +204,9 @@ export default function MasterDataPage({ resource }) {
                           setMessage('')
                           setEditor(record)
                         }}
-                        aria-label={`Ubah ${record.name || record.academic_year}`}
+                        aria-label={`Edit ${record.name || record.academic_year}`}
                       >
-                        Ubah
+                        Edit
                       </button>
                       <button
                         type="button"
@@ -217,9 +217,9 @@ export default function MasterDataPage({ resource }) {
                           setMessage('')
                           setRemoving(record)
                         }}
-                        aria-label={`${resource === 'categories' ? 'Nonaktifkan' : 'Hapus'} ${record.name || record.academic_year}`}
+                        aria-label={`${resource === 'categories' ? 'Deactivate' : 'Delete'} ${record.name || record.academic_year}`}
                       >
-                        {resource === 'categories' ? 'Nonaktifkan' : 'Hapus'}
+                        {resource === 'categories' ? 'Deactivate' : 'Delete'}
                       </button>
                     </div>
                   </td>

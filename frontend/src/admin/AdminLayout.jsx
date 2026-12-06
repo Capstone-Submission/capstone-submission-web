@@ -4,15 +4,15 @@ import { AccessDenied, ResourceState } from './components.jsx'
 import './admin.css'
 
 const sections = [
-  ['users', 'Pengguna'],
-  ['projects', 'Grup & Proyek'],
-  ['categories', 'Kategori'],
-  ['study-programs', 'Program studi'],
-  ['periods', 'Periode'],
-  ['settings', 'Batas file'],
+  ['users', 'Users'],
+  ['projects', 'Groups & Projects'],
+  ['categories', 'Categories'],
+  ['study-programs', 'Study Programs'],
+  ['periods', 'Academic Periods'],
+  ['settings', 'File Limits'],
   ['peer-reviews', 'Peer Review'],
-  ['comments', 'Komentar'],
-  ['audit-logs', 'Audit log'],
+  ['comments', 'Comments'],
+  ['audit-logs', 'Audit Logs'],
 ]
 
 export default function AdminLayout() {
@@ -24,9 +24,9 @@ export default function AdminLayout() {
       <title>Super Admin | President University</title>
       <header className="admin-heading">
         <h1>Super Admin</h1>
-        <p>Administrasi capstone</p>
+        <p>Capstone administration</p>
       </header>
-      <nav className="admin-navigation" aria-label="Menu Super Admin">
+      <nav className="admin-navigation" aria-label="Super Admin menu">
         {sections.map(([path, label]) => (
           <NavLink key={path} to={`/admin/${path}`}>
             {label}

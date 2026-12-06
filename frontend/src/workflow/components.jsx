@@ -109,7 +109,7 @@ export function ProjectTeam({ project }) {
   )
 }
 
-function ActivityCard({ type, item }) {
+function ActivityCard({ type, item, attachment }) {
   const isComment = type === 'comment'
   const authorName = isComment ? item.author_name : item.changed_by_name
   const authorRole =
@@ -128,7 +128,7 @@ function ActivityCard({ type, item }) {
             className={`wf-activity-byline${!isComment && item.to_status === 'revision_needed' ? ' is-revision' : ''}`}
           >
             {isComment
-              ? (authorRole || 'Pengguna')
+              ? (authorRole || 'User')
               : `${authorRole ? `${authorRole} · ` : ''}${statusLabel}`}
           </span>
         </div>
@@ -139,6 +139,9 @@ function ActivityCard({ type, item }) {
       )}
       {isComment && item.attachment && (
         <CommentAttachment comment={item} />
+      )}
+      {!isComment && attachment?.attachment && (
+        <CommentAttachment comment={attachment} />
       )}
     </article>
   )
@@ -188,11 +191,12 @@ export function StageActivity({ stage }) {
       {stage.comments.length === 0 && stage.history.length === 0 ? (
         <p className="wf-muted">No activity on this form yet.</p>
       ) : null}
-      {activity.map(({ type, item }) => (
+      {activity.map((activityItem) => (
         <ActivityCard
-          key={`${type === 'comment' ? 'c' : 'h'}${item.id}`}
-          type={type}
-          item={item}
+          key={`${activityItem.type === 'comment' ? 'c' : 'h'}${activityItem.item.id}`}
+          type={activityItem.type}
+          item={activityItem.item}
+          attachment={activityItem.attachment}
         />
       ))}
     </section>

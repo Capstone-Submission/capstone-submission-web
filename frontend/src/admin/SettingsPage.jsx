@@ -39,7 +39,7 @@ function TotalLimitModal({ currentTotal, documentLimits, onClose, onSaved }) {
     if (!Number.isInteger(parsed) || parsed < minRequired || parsed > 10240) {
       setError(
         new Error(
-          `Masukkan angka bulat antara ${minRequired} dan 10240 MB.`,
+          `Enter a whole number between ${minRequired} and 10,240 MB.`,
         ),
       )
       return
@@ -55,7 +55,7 @@ function TotalLimitModal({ currentTotal, documentLimits, onClose, onSaved }) {
         method: 'PATCH',
         body: { total_project_mb: parsed },
       })
-      onSaved(result.data, 'Total ukuran file per proyek diperbarui.')
+      onSaved(result.data, 'Total file size per project updated.')
     } catch (failure) {
       setError(failure)
     } finally {
@@ -65,14 +65,14 @@ function TotalLimitModal({ currentTotal, documentLimits, onClose, onSaved }) {
 
   return (
     <Modal
-      title="Ubah total ukuran file per proyek"
+      title="Change total file size per project"
       busy={busy}
       onClose={onClose}
     >
       <form className="admin-form" onSubmit={submit}>
         <Notice error={error} />
         <div>
-          <label htmlFor="modal-total-limit">Batas total per proyek (MB)</label>
+          <label htmlFor="modal-total-limit">Total limit per project (MB)</label>
           <div className="admin-unit-input">
             <input
               id="modal-total-limit"
@@ -89,7 +89,7 @@ function TotalLimitModal({ currentTotal, documentLimits, onClose, onSaved }) {
             <span>MB</span>
           </div>
           <p className="admin-help">
-            Minimal {minRequired} MB (mengikuti batas file dokumen terbesar).
+            Minimum: {minRequired} MB (based on the largest document limit).
           </p>
         </div>
         <FormActions busy={busy} onCancel={onClose} />
@@ -107,7 +107,7 @@ function MaxPdfsModal({ currentMax, onClose, onSaved }) {
     event.preventDefault()
     const parsed = Number(maxInput)
     if (!Number.isInteger(parsed) || parsed < 1 || parsed > 20) {
-      setError(new Error('Masukkan angka bulat antara 1 dan 20 PDF per form.'))
+      setError(new Error('Enter a whole number between 1 and 20 PDFs per form.'))
       return
     }
     if (parsed === currentMax) {
@@ -121,7 +121,7 @@ function MaxPdfsModal({ currentMax, onClose, onSaved }) {
         method: 'PATCH',
         body: { max_pdfs_per_form: parsed },
       })
-      onSaved(result.data, 'Batas jumlah PDF per form diperbarui.')
+      onSaved(result.data, 'PDF limit per form updated.')
     } catch (failure) {
       setError(failure)
     } finally {
@@ -130,11 +130,11 @@ function MaxPdfsModal({ currentMax, onClose, onSaved }) {
   }
 
   return (
-    <Modal title="Ubah batas PDF per form" busy={busy} onClose={onClose}>
+    <Modal title="Change PDF limit per form" busy={busy} onClose={onClose}>
       <form className="admin-form" onSubmit={submit}>
         <Notice error={error} />
         <div>
-          <label htmlFor="modal-max-pdfs">Maksimal PDF per form</label>
+          <label htmlFor="modal-max-pdfs">Maximum PDFs per form</label>
           <div className="admin-unit-input">
             <input
               id="modal-max-pdfs"
@@ -150,7 +150,7 @@ function MaxPdfsModal({ currentMax, onClose, onSaved }) {
             />
             <span>PDF</span>
           </div>
-          <p className="admin-help">Default sistem adalah 3 PDF per form.</p>
+          <p className="admin-help">The system default is 3 PDFs per form.</p>
         </div>
         <FormActions busy={busy} onCancel={onClose} />
       </form>
@@ -196,14 +196,14 @@ function CreateDocumentLimitModal({ totalProjectMb, onClose, onSaved }) {
     event.preventDefault()
     const cleanLabel = labelInput.trim()
     if (!cleanLabel) {
-      setError(new Error('Nama dokumen wajib diisi.'))
+      setError(new Error('Document name is required.'))
       return
     }
     const cleanKey = keyInput.trim()
     if (cleanKey && !/^[a-z0-9_]+$/.test(cleanKey)) {
       setError(
         new Error(
-          'Kode dokumen hanya boleh huruf kecil, angka, dan garis bawah (_).',
+          'The document key may contain only lowercase letters, numbers, and underscores (_).',
         ),
       )
       return
@@ -215,12 +215,12 @@ function CreateDocumentLimitModal({ totalProjectMb, onClose, onSaved }) {
       parsedMax > totalProjectMb
     ) {
       setError(
-        new Error(`Masukkan ukuran antara 1 dan ${totalProjectMb} MB.`),
+        new Error(`Enter a size between 1 and ${totalProjectMb} MB.`),
       )
       return
     }
     if (!extensions.length) {
-      setError(new Error('Pilih minimal satu format untuk dokumen ini.'))
+      setError(new Error('Select at least one file format for this document.'))
       return
     }
 
@@ -239,7 +239,7 @@ function CreateDocumentLimitModal({ totalProjectMb, onClose, onSaved }) {
           extensions: orderedExtensions,
         },
       })
-      onSaved(result.data, `Aturan dokumen ${cleanLabel} ditambahkan.`)
+      onSaved(result.data, `Document rule "${cleanLabel}" added.`)
     } catch (failure) {
       setError(failure)
     } finally {
@@ -248,29 +248,29 @@ function CreateDocumentLimitModal({ totalProjectMb, onClose, onSaved }) {
   }
 
   return (
-    <Modal title="Tambah aturan dokumen" busy={busy} onClose={onClose}>
+    <Modal title="Add document rule" busy={busy} onClose={onClose}>
       <form className="admin-form" onSubmit={submit}>
         <Notice error={error} />
         <div>
-          <label htmlFor="create-doc-label">Nama dokumen</label>
+          <label htmlFor="create-doc-label">Document name</label>
           <input
             id="create-doc-label"
             type="text"
             maxLength={120}
             required
-            placeholder="Contoh: Sertifikat HKI"
+            placeholder="e.g. Intellectual Property Certificate"
             value={labelInput}
             onChange={(event) => handleLabelChange(event.target.value)}
           />
         </div>
         <div>
-          <label htmlFor="create-doc-key">Kode dokumen</label>
+          <label htmlFor="create-doc-key">Document key</label>
           <input
             id="create-doc-key"
             type="text"
             maxLength={100}
             pattern="[a-z0-9_]+"
-            placeholder="otomatis dari nama (contoh: sertifikat_hki)"
+            placeholder="Generated from the name (e.g. ip_certificate)"
             value={keyInput}
             onChange={(event) => {
               setError(null)
@@ -279,12 +279,12 @@ function CreateDocumentLimitModal({ totalProjectMb, onClose, onSaved }) {
             }}
           />
           <p className="admin-help">
-            Huruf kecil, angka, dan underscore (_). Dipakai untuk identifikasi di
-            daftar dokumen Form.
+            Use lowercase letters, numbers, and underscores (_). This key
+            identifies the document in form document lists.
           </p>
         </div>
         <div>
-          <label htmlFor="create-doc-limit">Batas ukuran per file (MB)</label>
+          <label htmlFor="create-doc-limit">Per-file size limit (MB)</label>
           <div className="admin-unit-input">
             <input
               id="create-doc-limit"
@@ -301,11 +301,11 @@ function CreateDocumentLimitModal({ totalProjectMb, onClose, onSaved }) {
             <span>MB</span>
           </div>
           <p className="admin-help">
-            Maksimal {totalProjectMb} MB sesuai total ukuran proyek.
+            Maximum: {totalProjectMb} MB, based on the total project size limit.
           </p>
         </div>
         <fieldset className="admin-format-fieldset">
-          <legend>Format diizinkan</legend>
+          <legend>Allowed formats</legend>
           <div className="admin-format-options">
             {ALL_EXTENSIONS.map((extension) => (
               <label key={extension}>
@@ -321,7 +321,7 @@ function CreateDocumentLimitModal({ totalProjectMb, onClose, onSaved }) {
             ))}
           </div>
         </fieldset>
-        <FormActions busy={busy} onCancel={onClose} label="Tambah aturan" />
+        <FormActions busy={busy} onCancel={onClose} label="Add rule" />
       </form>
     </Modal>
   )
@@ -354,20 +354,20 @@ function DocumentLimitModal({
     event.preventDefault()
     const cleanLabel = labelInput.trim()
     if (!cleanLabel) {
-      setError(new Error('Nama dokumen wajib diisi.'))
+      setError(new Error('Document name is required.'))
       return
     }
     const parsedMax = Number(maxMbInput)
     if (!Number.isInteger(parsedMax) || parsedMax < 1 || parsedMax > totalProjectMb) {
       setError(
         new Error(
-          `Masukkan ukuran antara 1 dan ${totalProjectMb} MB.`,
+          `Enter a size between 1 and ${totalProjectMb} MB.`,
         ),
       )
       return
     }
     if (!extensions.length) {
-      setError(new Error('Pilih minimal satu format untuk dokumen ini.'))
+      setError(new Error('Select at least one file format for this document.'))
       return
     }
 
@@ -400,7 +400,7 @@ function DocumentLimitModal({
           body,
         },
       )
-      onSaved(result.data, `Batas file ${cleanLabel} diperbarui.`)
+      onSaved(result.data, `File limit for "${cleanLabel}" updated.`)
     } catch (failure) {
       setError(failure)
     } finally {
@@ -409,11 +409,11 @@ function DocumentLimitModal({
   }
 
   return (
-    <Modal title={`Ubah batas ${initialLabel}`} busy={busy} onClose={onClose}>
+    <Modal     title={`Edit limit for ${initialLabel}`} busy={busy} onClose={onClose}>
       <form className="admin-form" onSubmit={submit}>
         <Notice error={error} />
         <div>
-          <label htmlFor="modal-doc-label">Nama dokumen</label>
+          <label htmlFor="modal-doc-label">Document name</label>
           <input
             id="modal-doc-label"
             type="text"
@@ -425,12 +425,12 @@ function DocumentLimitModal({
               setLabelInput(event.target.value)
             }}
           />
-          <p className="admin-help">
-            Kode dokumen: <code>{type}</code>
+            <p className="admin-help">
+              Document key: <code>{type}</code>
           </p>
         </div>
         <div>
-          <label htmlFor="modal-doc-limit">Batas ukuran per file (MB)</label>
+          <label htmlFor="modal-doc-limit">Per-file size limit (MB)</label>
           <div className="admin-unit-input">
             <input
               id="modal-doc-limit"
@@ -447,12 +447,12 @@ function DocumentLimitModal({
             <span>MB</span>
           </div>
           <p className="admin-help">
-            Maksimal {totalProjectMb} MB sesuai total ukuran proyek.
+            Maximum: {totalProjectMb} MB, based on the total project size limit.
           </p>
         </div>
 
         <fieldset className="admin-format-fieldset">
-          <legend>Format diizinkan</legend>
+          <legend>Allowed formats</legend>
           <div className="admin-format-options">
             {ALL_EXTENSIONS.map((extension) => (
               <label key={extension}>
@@ -489,7 +489,7 @@ function DeleteDocumentLimitModal({ type, limit, onClose, onSaved }) {
         `/admin/settings/document-limits/${encodeURIComponent(type)}`,
         { method: 'DELETE' },
       )
-      onSaved(result.data, `Aturan dokumen ${displayName} dihapus.`)
+      onSaved(result.data, `Document rule "${displayName}" deleted.`)
     } catch (failure) {
       setError(failure)
     } finally {
@@ -498,17 +498,17 @@ function DeleteDocumentLimitModal({ type, limit, onClose, onSaved }) {
   }
 
   return (
-    <Modal title="Hapus aturan dokumen" busy={busy} onClose={onClose}>
+    <Modal title="Delete document rule" busy={busy} onClose={onClose}>
       <form className="admin-form" onSubmit={submit}>
         <p>
           <strong>{displayName}</strong> (<code>{type}</code>)
         </p>
         <p className="admin-help">
-          Aturan ini tidak dapat dihapus jika sedang dipakai di daftar dokumen
-          wajib Form pada suatu periode.
+          This rule cannot be deleted while it is used in a period's required
+          form documents.
         </p>
         <Notice error={error} />
-        <FormActions busy={busy} onCancel={onClose} label="Hapus aturan" />
+        <FormActions busy={busy} onCancel={onClose} label="Delete rule" />
       </form>
     </Modal>
   )
@@ -538,14 +538,14 @@ function SettingsView({ initial }) {
   return (
     <>
       <p className="admin-help">
-        Terakhir diperbarui {formatDate(settings.updated_at)}
+        Last updated {formatDate(settings.updated_at)}
       </p>
       <Notice message={message} />
 
       <div className="admin-total-limit">
         <div>
-          <strong>Total ukuran file per proyek</strong>
-          <p className="admin-help">Batas gabungan seluruh dokumen.</p>
+          <strong>Total file size per project</strong>
+          <p className="admin-help">Combined limit for all documents.</p>
         </div>
         <div className="admin-total-actions">
           <strong className="admin-total-value">
@@ -558,15 +558,15 @@ function SettingsView({ initial }) {
               setEditingTotal(true)
             }}
           >
-            Ubah
+            Edit
           </button>
         </div>
       </div>
 
       <div className="admin-total-limit">
         <div>
-          <strong>Maksimal jumlah PDF per form</strong>
-          <p className="admin-help">Berlaku untuk pengumpulan form mahasiswa.</p>
+          <strong>Maximum PDFs per form</strong>
+          <p className="admin-help">Applies to student form submissions.</p>
         </div>
         <div className="admin-total-actions">
           <strong className="admin-total-value">
@@ -579,13 +579,13 @@ function SettingsView({ initial }) {
               setEditingMaxPdfs(true)
             }}
           >
-            Ubah
+            Edit
           </button>
         </div>
       </div>
 
       <div className="admin-label-row" style={{ marginBottom: '12px' }}>
-        <strong>Aturan per jenis dokumen ({entries.length})</strong>
+        <strong>Rules by document type ({entries.length})</strong>
         <button
           type="button"
           className="admin-primary"
@@ -594,7 +594,7 @@ function SettingsView({ initial }) {
             setCreatingDoc(true)
           }}
         >
-          + Tambah aturan dokumen
+          + Add document rule
         </button>
       </div>
 
@@ -602,15 +602,15 @@ function SettingsView({ initial }) {
         className="admin-table-wrap"
         tabIndex={0}
         role="region"
-        aria-label="Batas dokumen"
+        aria-label="Document limits"
       >
         <table className="admin-table admin-limits-table">
           <thead>
             <tr>
-              <th>Dokumen</th>
-              <th>Batas per file</th>
-              <th>Format diizinkan</th>
-              <th>Aksi</th>
+              <th>Document</th>
+              <th>Per-file limit</th>
+              <th>Allowed formats</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -643,9 +643,9 @@ function SettingsView({ initial }) {
                           setMessage('')
                           setEditingDoc({ type, limit })
                         }}
-                        aria-label={`Ubah batas ${name}`}
+                        aria-label={`Edit limit for ${name}`}
                       >
-                        Ubah
+                        Edit
                       </button>
                       <button
                         type="button"
@@ -654,9 +654,9 @@ function SettingsView({ initial }) {
                           setMessage('')
                           setRemovingDoc({ type, limit })
                         }}
-                        aria-label={`Hapus batas ${name}`}
+                        aria-label={`Delete limit for ${name}`}
                       >
-                        Hapus
+                        Delete
                       </button>
                     </div>
                   </td>
@@ -720,10 +720,10 @@ export default function SettingsPage() {
     <section aria-labelledby="settings-title">
       <div className="admin-section-heading">
         <div>
-          <h2 id="settings-title">Batas file</h2>
+          <h2 id="settings-title">File Limits</h2>
           <p>
-            Kelola batas ukuran maksimal, format yang diizinkan, dan jenis
-            dokumen capstone.
+            Manage maximum file sizes, allowed formats, and capstone document
+            types.
           </p>
         </div>
       </div>

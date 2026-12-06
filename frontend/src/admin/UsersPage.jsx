@@ -42,7 +42,7 @@ function UserEditor({ user, programs, onClose, onSaved }) {
           body,
         },
       )
-      onSaved('Data pengguna tersimpan.', result.data)
+      onSaved('User saved.', result.data)
     } catch (failure) {
       setError(failure)
     } finally {
@@ -52,7 +52,7 @@ function UserEditor({ user, programs, onClose, onSaved }) {
 
   return (
     <Modal
-      title={user ? 'Ubah pengguna' : 'Tambah pengguna'}
+      title={user ? 'Edit user' : 'Add user'}
       busy={busy}
       onClose={onClose}
     >
@@ -71,7 +71,7 @@ function UserEditor({ user, programs, onClose, onSaved }) {
           />
         </div>
         <div>
-          <label htmlFor="user-name">Nama lengkap</label>
+          <label htmlFor="user-name">Full name</label>
           <input
             id="user-name"
             name="name"
@@ -96,14 +96,14 @@ function UserEditor({ user, programs, onClose, onSaved }) {
             </select>
           </div>
           <div>
-            <label htmlFor="user-program">Program studi</label>
+            <label htmlFor="user-program">Study program</label>
             <select
               id="user-program"
               name="study_program_id"
               defaultValue={user?.study_program_id || ''}
               required={role === 'student'}
             >
-              <option value="">Pilih program studi</option>
+              <option value="">Select a study program</option>
               {programs.map((program) => (
                 <option key={program.id} value={program.id}>
                   {program.name}
@@ -113,7 +113,7 @@ function UserEditor({ user, programs, onClose, onSaved }) {
           </div>
         </div>
         <div>
-          <label htmlFor="user-email">Email kampus (opsional)</label>
+          <label htmlFor="user-email">Campus email (optional)</label>
           <input
             id="user-email"
             type="email"
@@ -129,7 +129,7 @@ function UserEditor({ user, programs, onClose, onSaved }) {
               type="checkbox"
               defaultChecked={user.is_active}
             />
-            Akun aktif
+            Account active
           </label>
         ) : (
           <div>
@@ -143,13 +143,13 @@ function UserEditor({ user, programs, onClose, onSaved }) {
               minLength={8}
               maxLength={72}
             />
-            <p className="admin-help">Minimal 8 karakter.</p>
+            <p className="admin-help">At least 8 characters.</p>
           </div>
         )}
         <FormActions
           busy={busy}
           onCancel={onClose}
-          label={user ? 'Simpan perubahan' : 'Buat akun'}
+          label={user ? 'Save changes' : 'Create account'}
         />
       </form>
     </Modal>
@@ -163,7 +163,7 @@ function PasswordReset({ user, onClose, onSaved }) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     if (form.get('password') !== form.get('confirmation')) {
-      setError(new Error('Konfirmasi password harus sama.'))
+      setError(new Error('Password confirmation must match.'))
       return
     }
     setBusy(true)
@@ -173,7 +173,7 @@ function PasswordReset({ user, onClose, onSaved }) {
         method: 'POST',
         body: { new_password: form.get('password') },
       })
-      onSaved(`Password ${user.name} berhasil direset.`)
+      onSaved(`Password for ${user.name} was reset.`)
     } catch (failure) {
       setError(failure)
     } finally {
@@ -188,7 +188,7 @@ function PasswordReset({ user, onClose, onSaved }) {
       <form className="admin-form" onSubmit={submit}>
         <Notice error={error} />
         <div>
-          <label htmlFor="reset-password">Password baru</label>
+          <label htmlFor="reset-password">New password</label>
           <input
             id="reset-password"
             name="password"
@@ -200,7 +200,7 @@ function PasswordReset({ user, onClose, onSaved }) {
           />
         </div>
         <div>
-          <label htmlFor="reset-confirmation">Konfirmasi password</label>
+          <label htmlFor="reset-confirmation">Confirm password</label>
           <input
             id="reset-confirmation"
             name="confirmation"
@@ -263,12 +263,12 @@ export default function UsersPage() {
     <section aria-labelledby="admin-users-title">
       <div className="admin-section-heading">
         <div>
-          <h2 id="admin-users-title">Pengguna</h2>
-          <p>Kelola akun, role, dan akses pengguna.</p>
+          <h2 id="admin-users-title">Users</h2>
+          <p>Manage user accounts, roles, and access.</p>
         </div>
         <div className="admin-actions">
           <Link className="admin-button" to="/admin/users/import">
-            Impor mahasiswa
+            Import students
           </Link>
           <button
             className="admin-primary"
@@ -279,24 +279,24 @@ export default function UsersPage() {
             }}
             disabled={!programs.payload}
           >
-            Tambah pengguna
+            Add user
           </button>
         </div>
       </div>
       <form className="admin-filters" onSubmit={search}>
         <div className="admin-search">
-          <label htmlFor="users-keyword">Nama atau ID</label>
+          <label htmlFor="users-keyword">Name or ID</label>
           <input
             id="users-keyword"
             name="keyword"
             type="search"
-            placeholder="Cari pengguna"
+            placeholder="Search users"
           />
         </div>
         <div>
           <label htmlFor="users-role">Role</label>
           <select id="users-role" name="role">
-            <option value="">Semua role</option>
+            <option value="">All roles</option>
             {Object.entries(roleNames).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
@@ -305,14 +305,14 @@ export default function UsersPage() {
           </select>
         </div>
         <div>
-          <label htmlFor="users-active">Status akun</label>
+          <label htmlFor="users-active">Account status</label>
           <select id="users-active" name="is_active">
-            <option value="">Semua status</option>
-            <option value="true">Aktif</option>
-            <option value="false">Nonaktif</option>
+            <option value="">All statuses</option>
+            <option value="true">Active</option>
+            <option value="false">Inactive</option>
           </select>
         </div>
-        <button type="submit">Cari</button>
+        <button type="submit">Search</button>
       </form>
       <Notice message={message} />
       <ResourceState resource={users} />
@@ -323,16 +323,16 @@ export default function UsersPage() {
             className="admin-table-wrap"
             tabIndex={0}
             role="region"
-            aria-label="Tabel pengguna"
+            aria-label="Users table"
           >
             <table className="admin-table">
               <thead>
                 <tr>
-                  <th>Pengguna</th>
+                  <th>User</th>
                   <th>Role</th>
-                  <th>Program studi</th>
+                  <th>Study program</th>
                   <th>Status</th>
-                  <th>Aksi</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -355,25 +355,25 @@ export default function UsersPage() {
                       <span
                         className={`admin-status-label ${user.is_active ? 'is-active' : ''}`}
                       >
-                        {user.is_active ? 'Aktif' : 'Nonaktif'}
+                        {user.is_active ? 'Active' : 'Inactive'}
                       </span>
                     </td>
                     <td>
                       <div className="admin-row-actions">
                         <button
                           type="button"
-                          aria-label={`Ubah ${user.name}`}
+                          aria-label={`Edit ${user.name}`}
                           onClick={() => {
                             setMessage('')
                             setEditor(user)
                           }}
                           disabled={!programs.payload}
                         >
-                          Ubah
+                          Edit
                         </button>
                         <button
                           type="button"
-                          aria-label={`Reset password ${user.name}`}
+                          aria-label={`Reset password for ${user.name}`}
                           onClick={() => {
                             setMessage('')
                             setPasswordUser(user)
@@ -389,7 +389,7 @@ export default function UsersPage() {
             </table>
           </div>
           <p className="admin-help">
-            {users.payload.pagination.total} pengguna
+            {users.payload.pagination.total} users
           </p>
           <Pagination
             pagination={users.payload.pagination}

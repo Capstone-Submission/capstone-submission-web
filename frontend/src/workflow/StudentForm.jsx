@@ -11,56 +11,157 @@ import {
 } from './labels.js'
 import DocumentList from './DocumentList.jsx'
 
+function emptyFieldValue(type) {
+  if (type === 'checkbox') return false
+  if (type === 'multiple_choice') return []
+  return ''
+}
+
+function isFieldEmpty(value) {
+  return (
+    value == null ||
+    value === '' ||
+    value === false ||
+    (Array.isArray(value) && value.length === 0)
+  )
+}
+
+function StudentFormField({ field, value, onChange }) {
+  const fieldId = `student-field-${field.key}`
+  if (field.type === 'checkbox') {
+    return (
+      <label className="wf-form-checkbox" htmlFor={fieldId}>
+        <input
+          id={fieldId}
+          type="checkbox"
+          checked={Boolean(value)}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+        <span>
+          {field.label}
+          {field.required ? ' *' : ''}
+        </span>
+      </label>
+    )
+  }
+  if (field.type === 'multiple_choice') {
+    const selected = Array.isArray(value) ? value : []
+    return (
+      <fieldset className="wf-choice-field">
+        <legend>
+          {field.label}
+          {field.required ? ' *' : ''}
+        </legend>
+        {(field.options || []).map((option, index) => {
+          const optionId = `${fieldId}-${index}`
+          return (
+            <label key={option} htmlFor={optionId}>
+              <input
+                id={optionId}
+                type="checkbox"
+                checked={selected.includes(option)}
+                onChange={(event) =>
+                  onChange(
+                    event.target.checked
+                      ? [...selected, option]
+                      : selected.filter((item) => item !== option),
+                  )
+                }
+              />
+              {option}
+            </label>
+          )
+        })}
+      </fieldset>
+    )
+  }
+
+  const label = `${field.label}${field.required ? ' *' : ''}`
+  if (field.type === 'long_text') {
+    return (
+      <label htmlFor={fieldId}>
+        {label}
+        <textarea
+          id={fieldId}
+          rows={5}
+          maxLength={5000}
+          value={value ?? ''}
+          placeholder={field.placeholder || ''}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </label>
+    )
+  }
+  return (
+    <label htmlFor={fieldId}>
+      {label}
+      <input
+        id={fieldId}
+        type={
+          field.type === 'url'
+            ? 'url'
+            : field.type === 'number'
+              ? 'number'
+              : field.type === 'date'
+                ? 'date'
+                : 'text'
+        }
+        maxLength={field.type === 'url' ? 500 : 150}
+        step={field.type === 'number' ? 'any' : undefined}
+        value={value ?? ''}
+        placeholder={field.placeholder || ''}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </label>
+  )
+}
+
 function FormEditor({ project, workflow, stage, reload }) {
   const isLeader = project.my_membership.is_leader
   const description =
-    stageDescriptions[stage.stage_no] ||
+    stage.description ??
+    stageDescriptions[stage.stage_no] ??
     'Complete the documents configured for this period.'
-  const [teamName, setTeamName] = useState(project.team_name || '')
-  const [overview, setOverview] = useState(project.overview || '')
-  const [summary, setSummary] = useState(stage.data.summary || '')
-  const [video, setVideo] = useState(project.form4_video_url || '')
-  const [youtube, setYoutube] = useState(project.youtube_url || '')
-  const [githubUrl, setGithubUrl] = useState(project.github_url || '')
+  const fields = stage.form_fields || []
+  const initialValues = Object.fromEntries(
+    fields.map((field) => [
+      field.key,
+      stage.data?.[field.key] ??
+        project[field.key] ??
+        emptyFieldValue(field.type),
+    ]),
+  )
+  const [values, setValues] = useState(initialValues)
   const [note, setNote] = useState('')
   const [error, setError] = useState(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [templateBusy, setTemplateBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const missingRequiredFields = fields.filter(
+    (field) => field.required && isFieldEmpty(values[field.key]),
+  )
   const usedBytes = workflow.stages
     .flatMap((item) => item.documents)
     .reduce((sum, doc) => sum + Number(doc.size_bytes || 0), 0)
-  const dirty =
-    summary !== (stage.data.summary || '') ||
-    (stage.stage_no === 1 &&
-      (teamName !== (project.team_name || '') ||
-        overview !== (project.overview || ''))) ||
-    (stage.stage_no === 4 &&
-      (video !== (project.form4_video_url || '') ||
-        youtube !== (project.youtube_url || ''))) ||
-    (stage.stage_no === 5 && githubUrl !== (project.github_url || ''))
+  const dirty = fields.some(
+    (field) =>
+      JSON.stringify(values[field.key]) !==
+      JSON.stringify(initialValues[field.key]),
+  )
+
+  function updateField(key, value) {
+    setValues((previous) => ({ ...previous, [key]: value }))
+  }
 
   async function save(event) {
     event.preventDefault()
     setBusy(true)
     setError(null)
-    const body = { data: { summary } }
-    if (stage.stage_no === 1)
-      Object.assign(body, { team_name: teamName, overview })
-    if (stage.stage_no === 4)
-      Object.assign(body, {
-        form4_video_url: video || null,
-        youtube_url: youtube || null,
-      })
-    if (stage.stage_no === 5)
-      Object.assign(body, {
-        github_url: githubUrl.trim() || null,
-      })
     try {
       await apiRequest(`/student/stages/${stage.stage_no}`, {
         method: 'PUT',
-        body,
+        body: { data: values },
       })
       setMessage('Draft saved.')
       reload()
@@ -72,6 +173,14 @@ function FormEditor({ project, workflow, stage, reload }) {
   }
   async function submit(event) {
     event.preventDefault()
+    if (missingRequiredFields.length) {
+      setError(
+        new Error(
+          `Complete required fields: ${missingRequiredFields.map((field) => field.label).join(', ')}.`,
+        ),
+      )
+      return
+    }
     setBusy(true)
     setError(null)
     try {
@@ -125,7 +234,7 @@ function FormEditor({ project, workflow, stage, reload }) {
           </h1>
           <Status value={stage.status} />
         </div>
-        <p>{description}</p>
+        {description && <p>{description}</p>}
       </header>
       <Feedback error={error} message={message} />
       {stage.locked && (
@@ -163,7 +272,7 @@ function FormEditor({ project, workflow, stage, reload }) {
             </button>
           )}
         </div>
-        <p>{description}</p>
+        {description && <p>{description}</p>}
         <p className="wf-muted">
           Complete the template offline, save or export it as a PDF, then upload
           it in the document section below.
@@ -180,89 +289,20 @@ function FormEditor({ project, workflow, stage, reload }) {
             <form className="wf-form" onSubmit={save}>
               <fieldset disabled={!stage.can_edit || busy}>
                 <legend className="sr-only">Draft Form {stage.stage_no}</legend>
-                {stage.stage_no === 1 && (
-                  <>
-                    <label>
-                      Team name
-                      <input
-                        value={teamName}
-                        required
-                        maxLength={150}
-                        onChange={(event) => setTeamName(event.target.value)}
-                      />
-                    </label>
-                    <label>
-                      Project overview
-                      <textarea
-                        required
-                        rows={5}
-                        maxLength={5000}
-                        value={overview}
-                        onChange={(event) => setOverview(event.target.value)}
-                      />
-                    </label>
-                  </>
-                )}
-                <label>
-                  Form notes
-                  <textarea
-                    rows={4}
-                    maxLength={5000}
-                    value={summary}
-                    onChange={(event) => setSummary(event.target.value)}
-                    placeholder="Summarize the document or project progress."
+                {fields.map((field) => (
+                  <StudentFormField
+                    key={field.key}
+                    field={field}
+                    value={values[field.key] ?? emptyFieldValue(field.type)}
+                    onChange={(value) => updateField(field.key, value)}
                   />
-                </label>
-                {stage.stage_no === 4 && (
-                  <>
-                    <label>
-                      Form 4 video URL
-                      <input
-                        type="url"
-                        maxLength={500}
-                        value={video}
-                        onChange={(event) => setVideo(event.target.value)}
-                        placeholder="https://…"
-                      />
-                    </label>
-                    <label>
-                      YouTube URL
-                      <input
-                        type="url"
-                        maxLength={500}
-                        value={youtube}
-                        onChange={(event) => setYoutube(event.target.value)}
-                        placeholder="https://www.youtube.com/…"
-                      />
-                    </label>
-                  </>
-                )}
-                {stage.stage_no === 5 && (
-                  <label>
-                    GitHub / Source Code URL (required before submitting Form 5)
-                    <input
-                      type="url"
-                      maxLength={500}
-                      value={githubUrl}
-                      onChange={(event) => setGithubUrl(event.target.value)}
-                      placeholder="https://github.com/…"
-                    />
-                  </label>
-                )}
-              </fieldset>
-              {stage.stage_no === 5 &&
-                /^https?:\/\//i.test(project.github_url || '') && (
+                ))}
+                {!fields.length && (
                   <p className="wf-muted">
-                    Saved repository:{' '}
-                    <a
-                      href={project.github_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      {project.github_url}
-                    </a>
+                    No input fields are configured for this form.
                   </p>
                 )}
+              </fieldset>
               {stage.can_edit && (
                 <div className="wf-actions">
                   <button
@@ -315,9 +355,7 @@ function FormEditor({ project, workflow, stage, reload }) {
               {stage.checklist.completed_count}/{stage.checklist.required_count}{' '}
               required documents complete.
             </p>
-            {(!stage.checklist.complete ||
-              (stage.stage_no === 5 &&
-                !/^https?:\/\//i.test(project.github_url || ''))) && (
+            {(!stage.checklist.complete || missingRequiredFields.length > 0) && (
               <ul className="wf-missing">
                 {stage.checklist.items
                   .filter((item) => !item.complete)
@@ -330,12 +368,9 @@ function FormEditor({ project, workflow, stage, reload }) {
                       {item.member_name ? ` (${item.member_name})` : ''}
                     </li>
                   ))}
-                {stage.stage_no === 5 &&
-                  !/^https?:\/\//i.test(project.github_url || '') && (
-                    <li key="github_url">
-                      GitHub / Source Code URL (save in Form 5 details)
-                    </li>
-                  )}
+                {missingRequiredFields.map((field) => (
+                  <li key={field.key}>{field.label} is required.</li>
+                ))}
               </ul>
             )}
             {!isLeader && (
@@ -354,8 +389,7 @@ function FormEditor({ project, workflow, stage, reload }) {
                     type="button"
                     disabled={
                       !stage.checklist.complete ||
-                      (stage.stage_no === 5 &&
-                        !/^https?:\/\//i.test(project.github_url || '')) ||
+                      missingRequiredFields.length > 0 ||
                       dirty ||
                       busy
                     }
@@ -368,7 +402,7 @@ function FormEditor({ project, workflow, stage, reload }) {
                     <p>
                       Submit Form {stage.stage_no} for review
                       {stage.penalty.projected
-                        ? ` dengan penalti ${stage.penalty.percent}%`
+                        ? ` with a ${stage.penalty.percent}% penalty`
                         : ''}
                       ?
                     </p>

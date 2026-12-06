@@ -377,6 +377,25 @@
   resize: vertical;
   min-height: 85px;
 }
+.wf-form textarea.wf-review-note-shake {
+  border-color: #b42318;
+  animation: wf-review-note-shake 520ms ease-in-out;
+}
+.wf-form textarea[aria-invalid='true'] {
+  border-color: #b42318;
+  background: #fff7f7;
+  box-shadow: 0 0 0 2px rgb(180 35 24 / 16%);
+}
+@keyframes wf-review-note-shake {
+  12%,
+  63% {
+    transform: translateX(-8px);
+  }
+  38%,
+  84% {
+    transform: translateX(8px);
+  }
+}
 .wf-form input::placeholder,
 .wf-form textarea::placeholder {
   color: #637086;
@@ -394,8 +413,147 @@
   background: #f6f7f9;
   color: #515a69;
 }
+.wf-form input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  padding: 0;
+  accent-color: var(--blue);
+}
+.wf-form .wf-form-checkbox,
+.wf-form .wf-choice-field label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 500;
+}
+.wf-form .wf-form-checkbox input,
+.wf-form .wf-choice-field input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.wf-form .wf-choice-field {
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--control-line);
+  border-radius: 4px;
+}
+.wf-form .wf-choice-field legend {
+  padding-inline: 5px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
 .wf-form > button {
   justify-self: start;
+}
+.wf-form .wf-review-action-select {
+  border-width: 2px;
+  border-radius: 6px;
+  font-weight: 650;
+}
+.wf-form .wf-review-action-comment {
+  color: #1d4ed8;
+  border-color: #60a5fa;
+  background: #eff6ff;
+}
+.wf-form .wf-review-action-request-revision {
+  color: #b42318;
+  border-color: #f87171;
+  background: #fef2f2;
+}
+.wf-form .wf-review-action-approve {
+  color: #166534;
+  border-color: #4ade80;
+  background: #f0fdf4;
+}
+.wf-form .wf-review-action-option-comment {
+  color: #1d4ed8;
+}
+.wf-form .wf-review-action-option-revision {
+  color: #b42318;
+}
+.wf-form .wf-review-action-option-approve {
+  color: #166534;
+}
+.wf-page .wf-review-submit {
+  border-radius: 6px;
+  color: white;
+  font-weight: 650;
+}
+.wf-page .wf-review-submit-comment {
+  border-color: #315080;
+  background: #315080;
+}
+.wf-page .wf-review-submit-request-revision {
+  border-color: #b42318;
+  background: #b42318;
+}
+.wf-page .wf-review-submit-approve {
+  border-color: #15803d;
+  background: #15803d;
+}
+.wf-page .wf-review-form > button.wf-review-submit.wf-review-submit-comment:hover:not(:disabled) {
+  border-color: #1e3a8a;
+  background-color: #1e3a8a !important;
+}
+.wf-page .wf-review-form > button.wf-review-submit.wf-review-submit-request-revision:hover:not(:disabled) {
+  border-color: #7f1d1d;
+  background-color: #7f1d1d !important;
+}
+.wf-page .wf-review-form > button.wf-review-submit.wf-review-submit-approve:hover:not(:disabled) {
+  border-color: #166534;
+  background-color: #166534 !important;
+}
+.wf-review-attachment-preview {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  max-width: 560px;
+  padding: 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f5f7fb;
+}
+.wf-review-attachment-preview > img,
+.wf-review-file-icon {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  border: 1px solid #d5deeb;
+  border-radius: 6px;
+  background: white;
+}
+.wf-review-attachment-preview > img {
+  object-fit: cover;
+}
+.wf-review-file-icon {
+  color: var(--blue);
+  font-size: 0.8rem;
+  font-weight: 750;
+  overflow: hidden;
+}
+.wf-review-attachment-meta {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+.wf-review-attachment-meta strong {
+  overflow-wrap: anywhere;
+}
+.wf-review-attachment-meta span {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.wf-page .wf-review-attachment-remove {
+  min-height: 40px;
+  padding: 7px 10px;
+  color: #9e2020;
 }
 .wf-actions {
   display: flex;
@@ -447,6 +605,45 @@
 .wf-peer-review-step .wf-stage-bottom {
   margin-top: 10px;
 }
+.wf-peer-review-collapsed {
+  padding: 0;
+  overflow: hidden;
+}
+.wf-peer-review-collapsed > summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  color: #293f70;
+  cursor: pointer;
+  list-style: none;
+}
+.wf-peer-review-collapsed > summary::-webkit-details-marker {
+  display: none;
+}
+.wf-peer-review-collapsed > summary::marker {
+  content: '';
+}
+.wf-peer-review-collapsed > summary span {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.wf-peer-review-completed {
+  padding: 12px 16px;
+  border-left: 4px solid #536f9f;
+  background: #f5f7fb;
+}
+.wf-peer-review-completed h2 {
+  margin-bottom: 4px;
+  color: #293f70;
+  font-size: 1rem;
+}
+.wf-peer-review-completed p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.87rem;
+}
 .wf-page .wf-peer-review-button {
   color: #293f70;
   background: white;
@@ -497,6 +694,42 @@
   border-top: 1px solid var(--line);
   margin-top: 18px;
   padding-top: 18px;
+}
+.wf-approval-dialog {
+  width: min(440px, calc(100% - 24px));
+  padding: 22px;
+  color: var(--ink);
+  background: white;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  box-shadow: 0 20px 60px #28282830;
+}
+.wf-approval-dialog::backdrop {
+  background: rgb(15 24 41 / 0.6);
+}
+.wf-approval-dialog h2 {
+  margin-bottom: 10px;
+}
+.wf-approval-dialog p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.wf-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+}
+.wf-page .wf-approval-dialog .wf-approval-confirm {
+  border-color: #15803d;
+  background: #15803d;
+  color: white;
+}
+.wf-page .wf-approval-dialog .wf-approval-confirm:hover:not(:disabled) {
+  border-color: #166534;
+  background: #166534 !important;
 }
 .wf-missing {
   padding-left: 20px;
@@ -817,15 +1050,6 @@
 .wf-form-navigation .wf-status {
   white-space: normal;
 }
-.wf-review-actions {
-  display: grid;
-  gap: 12px;
-}
-.wf-comment-form {
-  margin-top: 24px;
-  border-top: 1px solid var(--line);
-  padding-top: 20px;
-}
 .wf-review-bottom {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -852,6 +1076,20 @@
 }
 .wf-comment-attachment .wf-danger {
   flex-basis: 100%;
+}
+@media (max-width: 599px) {
+  .wf-review-attachment-preview {
+    grid-template-columns: 60px minmax(0, 1fr);
+  }
+  .wf-review-attachment-preview > img,
+  .wf-review-file-icon {
+    width: 60px;
+    height: 60px;
+  }
+  .wf-page .wf-review-attachment-remove {
+    grid-column: 2;
+    justify-self: start;
+  }
 }
 .wf-letter-preview {
   font-size: 0.84rem;

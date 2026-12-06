@@ -13,14 +13,14 @@ Halaman dan cara mencoba tersedia di [panduan frontend](../frontend/README.md). 
 | `GET /student/stages/:stageNo/template`               | Unduh template DOCX untuk Form 1 sampai 5                                        |
 | `GET /student/peer-review?stage_no=:stageNo`          | Kuesioner aktif, peer review untuk Form tersebut, dan progres kelompok             |
 | `POST /student/peer-review`                           | Isi atau perbarui penilaian; body wajib menyertakan `stage_no`                     |
-| `PUT /student/stages/:stageNo`                        | Group leader only: save `data.summary`, team/project fields, and video links      |
+| `PUT /student/stages/:stageNo`                        | Group leader only: save configured form input values in `data`                    |
 | `POST /student/stages/:stageNo/documents`             | Leader uploads group documents; each member may upload only their own `individual_report` |
 | `POST /student/stages/:stageNo/submit`                | Pengumpulan oleh ketua; dokumen wajib diperiksa di server                         |
 | `GET /documents/:id/file`                             | PDF melalui Bearer token dan izin kelompok/role                                   |
 | `GET /advisor/groups`                                 | Daftar dengan `scope=mine/all`, keyword, status, periode, dan pagination          |
 | `GET /advisor/groups/:projectId`                      | Detail workflow, `capabilities`, checklist, dan batas upload                      |
-| `POST /advisor/stages/:submissionId/approve`          | Persetujuan Advisor yang ditugaskan atau Admin                                    |
-| `POST /advisor/stages/:submissionId/request-revision` | Revisi dengan `note` wajib                                                        |
+| `POST /advisor/stages/:submissionId/approve`          | Persetujuan Advisor/Admin; `note` dan `file` multipart opsional                    |
+| `POST /advisor/stages/:submissionId/request-revision` | Revisi dengan `note` wajib; `file` multipart opsional                             |
 | `POST /advisor/stages/:submissionId/comments`         | Komentar form; multipart `file` opsional untuk PDF, image, DOC/DOCX, atau TXT     |
 | `GET /advisor/comments/:id/file`                      | Attachment komentar melalui endpoint berizin                                      |
 
@@ -28,13 +28,15 @@ Form 1 sampai 4 memerlukan setidaknya satu PDF aktif. Required documents are res
 
 Mahasiswa dapat mengunduh template DOCX yang sesuai dari halaman setiap Form, melengkapinya secara offline, lalu mengunggah hasil PDF. Template Form 1–5 berisi panduan proposal, system analysis, design, implementation, dan conclusion.
 
+Admin mengelola deskripsi dan input tiap Form melalui `/admin/periods/:periodId/forms`. Konfigurasi tersimpan per periode, dan input mahasiswa disimpan pada data submission form tersebut. Tipe input yang tersedia adalah short text, long text, URL, number, date, checkbox, dan multiple choice. Persyaratan dokumen tetap dikelola terpisah melalui Batas file.
+
 Setelah setiap form dikirim, setiap mahasiswa mengisi peer review untuk masing-masing anggota kelompok lainnya. Jika memilih No pada pertanyaan Yes/No, mahasiswa wajib memberikan alasan minimal 100 karakter. Peer review tiap form disimpan terpisah; semua anggota harus menyelesaikan review form sebelumnya agar form aktif berikutnya dapat dibuka. Persetujuan Advisor tetap diwajibkan. Pengiriman atau pengubahan draft form yang masih terkunci menghasilkan `409 PEER_REVIEW_INCOMPLETE`. Mengisi review sebelum form dikirim menghasilkan `409 FORM_NOT_SUBMITTED`. Kuesioner awal berisi tiga pertanyaan Yes/No yang dikelola Admin di menu Peer Review.
 
 `max_pdfs_per_form` applies to generic form uploads. Typed checklists use one active file per type, or one per member for Individual Reports. A member cannot edit or submit group forms, upload group documents, or replace another member's report. Duplicate files without replacement return `409 DOCUMENT_ALREADY_EXISTS`. Admin size limits, the 100 MB hard upload limit, and total project quota still apply.
 
 Setiap stage detail sekarang memuat `checklist: { items, complete, completed_count, required_count }`. `upload_limits` memuat `max_pdfs_per_form`, `total_project_mb`, `max_upload_mb`, dan `document_limits`. Frontend tidak perlu mengakses pengaturan Admin untuk menampilkan batas yang berlaku.
 
-Komentar Advisor dapat menyertakan satu attachment sampai 20 MB. Server memvalidasi extension, MIME type, dan magic bytes untuk PDF/image; metadata disimpan bersama komentar dan file hanya dapat dibaca oleh anggota proyek, Advisor/Admin yang berwenang. Di dashboard Advisor, area keputusan, komentar, dan revision request ditempatkan sebagai panel lebar di bawah detail form.
+Form Advisor menyatukan komentar, permintaan revisi, dan persetujuan dalam satu form. Ketiganya dapat menyertakan satu attachment sampai 20 MB. Server memvalidasi extension, MIME type, dan magic bytes untuk PDF/image; lampiran keputusan ditautkan ke entri riwayatnya dan file hanya dapat dibaca oleh anggota proyek, Advisor/Admin yang berwenang.
 
 ## Menjalankan secara lokal
 
@@ -140,6 +142,9 @@ Respons proyek berisi `id`, `title`, `overview`, `team_name`, `thumbnail_url`, `
 | GET, PATCH, PUT, DELETE | `/api/admin/study-programs/:id`       | Penghapusan yang masih direferensikan menghasilkan 409                               |
 | GET, POST               | `/api/admin/periods`                  | POST menerima `academic_year` seperti `2026/2027`                                   |
 | GET, PATCH, PUT, DELETE | `/api/admin/periods/:id`              | Periode berdasarkan satu tahun ajaran                                               |
+| GET, PUT                | `/api/admin/periods/:id/forms`        | Baca dan simpan nama, deskripsi, input, tenggat, penalti, dan status Form per periode |
+| POST                    | `/api/admin/periods/:id/forms`        | Tambahkan Form pada periode tersebut                                                |
+| PATCH, DELETE           | `/api/admin/periods/:id/forms/:stageId` | Ubah atau hapus konfigurasi Form per periode                                     |
 | GET, PATCH              | `/api/admin/settings`                 | Batas total proyek dan tipe/batas setiap dokumen                                     |
 | GET                     | `/api/admin/audit-logs`               | `page`, `limit`, `user_id`, `action` opsional                                        |
 

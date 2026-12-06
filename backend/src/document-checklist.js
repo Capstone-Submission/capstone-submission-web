@@ -16,7 +16,7 @@ export const FINAL_DOCUMENT_TYPES = [
 export const CONFIGURABLE_DOCUMENT_TYPES = Object.freeze([
   {
     key: GENERAL_FORM_DOCUMENT_TYPE,
-    label: 'Dokumen PDF Form (Umum)',
+    label: 'Generic form PDF',
     scope: 'general',
   },
   {
@@ -26,7 +26,7 @@ export const CONFIGURABLE_DOCUMENT_TYPES = Object.freeze([
   },
   {
     key: 'individual_report',
-    label: 'Individual Report (per anggota)',
+    label: 'Individual Report (per member)',
     scope: 'per_member',
   },
   {

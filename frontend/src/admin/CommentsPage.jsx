@@ -20,8 +20,8 @@ export default function CommentsPage() {
       })
       setMessage(
         comment.is_hidden
-          ? 'Komentar ditampilkan kembali.'
-          : 'Komentar disembunyikan.',
+          ? 'Comment is visible again.'
+          : 'Comment has been hidden.',
       )
       result.reload()
     } catch (failure) {
@@ -34,13 +34,13 @@ export default function CommentsPage() {
     <section aria-labelledby="comments-title">
       <div className="admin-section-heading">
         <div>
-          <h2 id="comments-title">Moderasi komentar</h2>
-          <p>Kelola visibilitas komentar pada proyek.</p>
+          <h2 id="comments-title">Comment moderation</h2>
+          <p>Manage comment visibility on projects.</p>
         </div>
       </div>
       <div className="admin-filters">
         <div>
-          <label htmlFor="comment-filter">Visibilitas</label>
+          <label htmlFor="comment-filter">Visibility</label>
           <select
             id="comment-filter"
             value={filters.is_hidden}
@@ -48,9 +48,9 @@ export default function CommentsPage() {
               setFilters({ page: 1, is_hidden: event.target.value })
             }
           >
-            <option value="">Semua komentar</option>
-            <option value="false">Ditampilkan</option>
-            <option value="true">Disembunyikan</option>
+            <option value="">All comments</option>
+            <option value="false">Visible</option>
+            <option value="true">Hidden</option>
           </select>
         </div>
       </div>
@@ -62,21 +62,21 @@ export default function CommentsPage() {
             className="admin-table-wrap"
             tabIndex={0}
             role="region"
-            aria-label="Tabel komentar"
+            aria-label="Comments table"
           >
             <table className="admin-table">
               <thead>
                 <tr>
-                  <th>Komentar</th>
-                  <th>Proyek</th>
+                  <th>Comment</th>
+                  <th>Project</th>
                   <th>Status</th>
-                  <th>Aksi</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {!result.payload.data.length && (
                   <EmptyRow columns={4}>
-                    Belum ada komentar untuk pilihan ini.
+                    No comments match this selection.
                   </EmptyRow>
                 )}
                 {result.payload.data.map((comment) => (
@@ -87,16 +87,16 @@ export default function CommentsPage() {
                     </td>
                     <td>{comment.project_title}</td>
                     <td>
-                      {comment.is_hidden ? 'Disembunyikan' : 'Ditampilkan'}
+                      {comment.is_hidden ? 'Hidden' : 'Visible'}
                     </td>
                     <td>
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => toggle(comment)}
-                        aria-label={`${comment.is_hidden ? 'Tampilkan' : 'Sembunyikan'} komentar ${comment.id}`}
+                        aria-label={`${comment.is_hidden ? 'Show' : 'Hide'} comment ${comment.id}`}
                       >
-                        {comment.is_hidden ? 'Tampilkan' : 'Sembunyikan'}
+                        {comment.is_hidden ? 'Show' : 'Hide'}
                       </button>
                     </td>
                   </tr>
