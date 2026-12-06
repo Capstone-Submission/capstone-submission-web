@@ -274,6 +274,9 @@ export default function AdvisorReview() {
   const safeVideo = /^https?:\/\//i.test(project.form4_video_url || '')
     ? project.form4_video_url
     : null
+  const safeGithub = /^https?:\/\//i.test(project.github_url || '')
+    ? project.github_url
+    : null
   return (
     <div className="wf-page">
       <title>{`Review ${project.team_name || 'Capstone'} | President University`}</title>
@@ -307,7 +310,7 @@ export default function AdvisorReview() {
             }}
           >
             Form {item.stage_no}
-            <span>{stageTitles[item.stage_no]}</span>
+            <span>{item.name || stageTitles[item.stage_no] || `Form ${item.stage_no}`}</span>
             <Status value={item.status} />
           </Link>
         ))}
@@ -319,7 +322,10 @@ export default function AdvisorReview() {
               <section className="wf-panel">
                 <div className="wf-title-row">
                   <h2>
-                    Form {stage.stage_no} · {stageTitles[stage.stage_no]}
+                    Form {stage.stage_no} ·{' '}
+                    {stage.name ||
+                      stageTitles[stage.stage_no] ||
+                      `Form ${stage.stage_no}`}
                   </h2>
                   <Status value={stage.status} />
                 </div>
@@ -336,6 +342,16 @@ export default function AdvisorReview() {
                     rel="noopener noreferrer"
                   >
                     Buka video Form 4
+                  </a>
+                )}
+                {stage.stage_no === 5 && safeGithub && (
+                  <a
+                    className="wf-button"
+                    href={safeGithub}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Buka GitHub / Source Code
                   </a>
                 )}
               </section>

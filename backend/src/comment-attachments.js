@@ -8,6 +8,7 @@ import { HttpError } from './errors.js'
 import { requireAuth } from './auth.js'
 import { loadProjectAccess } from './permissions.js'
 import { audit } from './db.js'
+import { resolveUploadDir } from './documents.js'
 
 export const COMMENT_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024
 
@@ -24,7 +25,7 @@ const MIME_EXTENSIONS = Object.freeze({
 })
 
 function attachmentDirectory(uploadDir) {
-  return path.join(path.resolve(uploadDir), 'comment-attachments')
+  return path.join(resolveUploadDir(uploadDir), 'comment-attachments')
 }
 
 function safeUnlink(filePath) {

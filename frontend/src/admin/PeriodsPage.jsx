@@ -8,7 +8,12 @@ import {
   Notice,
   ResourceState,
 } from './components.jsx'
-import { formatWibDate, isoToWibInput, wibInputToIso } from './wib.js'
+import {
+  addDaysWibInput,
+  formatWibDate,
+  isoToWibInput,
+  wibInputToIso,
+} from './wib.js'
 
 const DEFAULT_DOCUMENT_TYPES = [
   { key: 'form_pdf', label: 'Dokumen PDF Form (Umum)', scope: 'general' },
@@ -130,11 +135,16 @@ function DeletePeriodModal({ record, onClose, onSaved }) {
 }
 
 function toEditableStageRow(stage) {
+  const deadlineInput = isoToWibInput(stage.deadline)
+  const hardDeadlineInput =
+    isoToWibInput(stage.hard_deadline) || addDaysWibInput(deadlineInput, 7)
   return {
     stage_id: stage.stage_id || null,
     stage_no: Number(stage.stage_no),
     name: stage.name || `Form ${stage.stage_no}`,
-    deadlineInput: isoToWibInput(stage.deadline),
+    deadlineInput,
+    hardDeadlineInput,
+    hardDeadlineTouched: Boolean(stage.hard_deadline_is_custom),
     penaltyInput: String(stage.late_penalty_percent ?? 5),
     isActive: Boolean(stage.is_active),
     requiredDocuments: Array.isArray(stage.required_documents)
@@ -184,6 +194,56 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
     updateRow(index, 'requiredDocuments', [...preset])
   }
 
+  function handleSoftDeadlineChange(index, value) {
+    setRows((previous) =>
+      previous.map((row, idx) => {
+        if (idx !== index) return row
+        const prevDefaultHard = addDaysWibInput(row.deadlineInput, 7)
+        const shouldAutoSync =
+          !row.hardDeadlineTouched ||
+          !row.hardDeadlineInput ||
+          row.hardDeadlineInput === prevDefaultHard
+        return {
+          ...row,
+          deadlineInput: value,
+          hardDeadlineInput: shouldAutoSync
+            ? addDaysWibInput(value, 7)
+            : row.hardDeadlineInput,
+          ...(value ? {} : { hardDeadlineTouched: false }),
+        }
+      }),
+    )
+  }
+
+  function handleHardDeadlineChange(index, value) {
+    setRows((previous) =>
+      previous.map((row, idx) =>
+        idx === index
+          ? {
+              ...row,
+              hardDeadlineInput: value,
+              hardDeadlineTouched: Boolean(value),
+            }
+          : row,
+      ),
+    )
+  }
+
+  function clearStageDeadlines(index) {
+    setRows((previous) =>
+      previous.map((row, idx) =>
+        idx === index
+          ? {
+              ...row,
+              deadlineInput: '',
+              hardDeadlineInput: '',
+              hardDeadlineTouched: false,
+            }
+          : row,
+      ),
+    )
+  }
+
   function addForm() {
     if (nextStageNo > 20) return
     const isForm6 = nextStageNo === 6
@@ -194,6 +254,8 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
         stage_no: nextStageNo,
         name: isForm6 ? 'Form 6 — Final Reports' : `Form ${nextStageNo}`,
         deadlineInput: '',
+        hardDeadlineInput: '',
+        hardDeadlineTouched: false,
         penaltyInput: '5',
         isActive: true,
         requiredDocuments: isForm6
@@ -232,6 +294,18 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
         )
         return
       }
+      if (row.deadlineInput && row.hardDeadlineInput) {
+        const softIso = wibInputToIso(row.deadlineInput)
+        const hardIso = wibInputToIso(row.hardDeadlineInput)
+        if (new Date(hardIso) < new Date(softIso)) {
+          setError(
+            new Error(
+              `Hard deadline Form ${row.stage_no} tidak boleh lebih awal dari soft deadline.`,
+            ),
+          )
+          return
+        }
+      }
     }
 
     setBusy(true)
@@ -247,6 +321,9 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
             name: row.name.trim(),
             deadline: row.deadlineInput
               ? wibInputToIso(row.deadlineInput)
+              : null,
+            hard_deadline: row.hardDeadlineInput
+              ? wibInputToIso(row.hardDeadlineInput)
               : null,
             is_active: row.isActive,
             late_penalty_percent: Number(row.penaltyInput),
@@ -320,11 +397,11 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
               <div className="admin-label-row">
                 <strong>Form {row.stage_no}</strong>
                 <div className="admin-row-actions">
-                  {row.deadlineInput && (
+                  {(row.deadlineInput || row.hardDeadlineInput) && (
                     <button
                       type="button"
                       className="admin-link-button"
-                      onClick={() => updateRow(index, 'deadlineInput', '')}
+                      onClick={() => clearStageDeadlines(index)}
                     >
                       Kosongkan deadline
                     </button>
@@ -377,18 +454,41 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
                 </div>
               </div>
 
-              <div>
-                <label htmlFor={`pf-deadline-${row.stage_no}`}>
-                  Deadline (WIB)
-                </label>
-                <input
-                  id={`pf-deadline-${row.stage_no}`}
-                  type="datetime-local"
-                  value={row.deadlineInput}
-                  onChange={(event) =>
-                    updateRow(index, 'deadlineInput', event.target.value)
-                  }
-                />
+              <div className="admin-form-grid">
+                <div>
+                  <label htmlFor={`pf-deadline-${row.stage_no}`}>
+                    Soft Deadline (WIB)
+                  </label>
+                  <input
+                    id={`pf-deadline-${row.stage_no}`}
+                    type="datetime-local"
+                    value={row.deadlineInput}
+                    onChange={(event) =>
+                      handleSoftDeadlineChange(index, event.target.value)
+                    }
+                  />
+                  <p className="admin-help">
+                    Lewat batas ini masih boleh unggah dengan penalti terlambat.
+                  </p>
+                </div>
+                <div>
+                  <label htmlFor={`pf-hard-deadline-${row.stage_no}`}>
+                    Hard Deadline / Tutup Upload (WIB)
+                  </label>
+                  <input
+                    id={`pf-hard-deadline-${row.stage_no}`}
+                    type="datetime-local"
+                    value={row.hardDeadlineInput}
+                    min={row.deadlineInput || undefined}
+                    onChange={(event) =>
+                      handleHardDeadlineChange(index, event.target.value)
+                    }
+                  />
+                  <p className="admin-help">
+                    Default +7 hari (± 1 minggu) dari soft deadline. Lewat batas
+                    ini upload ditutup.
+                  </p>
+                </div>
               </div>
 
               <fieldset className="admin-format-fieldset">
@@ -552,11 +652,11 @@ export default function PeriodsPage() {
                         <span
                           key={stage.stage_no}
                           className={`admin-status-label ${stage.is_active ? 'is-active' : ''}`}
-                          title={`${stage.name} • Dokumen: ${summarizeRequiredDocs(stage.required_documents, docTypes)} • Penalti ${stage.late_penalty_percent}%`}
+                          title={`${stage.name} • Soft: ${stage.deadline ? formatWibDate(stage.deadline) : 'Belum diatur'} • Hard: ${stage.hard_deadline ? formatWibDate(stage.hard_deadline) : 'Belum diatur'} • Dokumen: ${summarizeRequiredDocs(stage.required_documents, docTypes)} • Penalti ${stage.late_penalty_percent}%`}
                         >
                           F{stage.stage_no} ({stage.name}):{' '}
                           {stage.deadline
-                            ? formatWibDate(stage.deadline)
+                            ? `Soft ${formatWibDate(stage.deadline)} · Hard ${formatWibDate(stage.hard_deadline)}`
                             : 'Belum diatur'}{' '}
                           •{' '}
                           {summarizeRequiredDocs(

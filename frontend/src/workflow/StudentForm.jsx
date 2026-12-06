@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useOutletContext, useParams } from 'react-router-dom'
 import { apiBlob, apiRequest } from '../api.js'
+import { formatWibDate } from '../admin/wib.js'
 import { Deadline, Feedback, StageActivity, Status } from './components.jsx'
 import {
   documentLabels,
@@ -20,6 +21,7 @@ function FormEditor({ project, workflow, stage, reload }) {
   const [summary, setSummary] = useState(stage.data.summary || '')
   const [video, setVideo] = useState(project.form4_video_url || '')
   const [youtube, setYoutube] = useState(project.youtube_url || '')
+  const [githubUrl, setGithubUrl] = useState(project.github_url || '')
   const [note, setNote] = useState('')
   const [error, setError] = useState(null)
   const [message, setMessage] = useState('')
@@ -36,7 +38,8 @@ function FormEditor({ project, workflow, stage, reload }) {
         overview !== (project.overview || ''))) ||
     (stage.stage_no === 4 &&
       (video !== (project.form4_video_url || '') ||
-        youtube !== (project.youtube_url || '')))
+        youtube !== (project.youtube_url || ''))) ||
+    (stage.stage_no === 5 && githubUrl !== (project.github_url || ''))
 
   async function save(event) {
     event.preventDefault()
@@ -49,6 +52,10 @@ function FormEditor({ project, workflow, stage, reload }) {
       Object.assign(body, {
         form4_video_url: video || null,
         youtube_url: youtube || null,
+      })
+    if (stage.stage_no === 5)
+      Object.assign(body, {
+        github_url: githubUrl.trim() || null,
       })
     try {
       await apiRequest(`/student/stages/${stage.stage_no}`, {
@@ -113,7 +120,8 @@ function FormEditor({ project, workflow, stage, reload }) {
         </p>
         <div className="wf-title-row">
           <h1>
-            Form {stage.stage_no} · {stageTitles[stage.stage_no] || stage.name}
+            Form {stage.stage_no} ·{' '}
+            {stage.name || stageTitles[stage.stage_no] || `Form ${stage.stage_no}`}
           </h1>
           <Status value={stage.status} />
         </div>
@@ -125,6 +133,18 @@ function FormEditor({ project, workflow, stage, reload }) {
           <p>{lockedMessage(stage)}</p>
         </div>
       )}
+      {stage.past_hard_deadline &&
+        !stage.locked &&
+        stage.status !== 'approved' &&
+        stage.status !== 'submitted' && (
+          <div className="wf-feedback is-error" role="alert">
+            <p>
+              The hard deadline has passed ({formatWibDate(stage.hard_deadline)}
+              ). Document uploads and form submissions are closed. Contact an
+              Admin if a deadline extension is needed.
+            </p>
+          </div>
+        )}
       <section className="wf-panel wf-template-panel">
         <div className="wf-title-row">
           <h2>
@@ -217,7 +237,32 @@ function FormEditor({ project, workflow, stage, reload }) {
                     </label>
                   </>
                 )}
+                {stage.stage_no === 5 && (
+                  <label>
+                    GitHub / Source Code URL (required before submitting Form 5)
+                    <input
+                      type="url"
+                      maxLength={500}
+                      value={githubUrl}
+                      onChange={(event) => setGithubUrl(event.target.value)}
+                      placeholder="https://github.com/…"
+                    />
+                  </label>
+                )}
               </fieldset>
+              {stage.stage_no === 5 &&
+                /^https?:\/\//i.test(project.github_url || '') && (
+                  <p className="wf-muted">
+                    Saved repository:{' '}
+                    <a
+                      href={project.github_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {project.github_url}
+                    </a>
+                  </p>
+                )}
               {stage.can_edit && (
                 <div className="wf-actions">
                   <button
@@ -240,13 +285,16 @@ function FormEditor({ project, workflow, stage, reload }) {
             stage={{ ...stage, my_member_id: project.my_membership.member_id }}
             limits={workflow.upload_limits}
             usedBytes={usedBytes}
-            canEdit={stage.can_edit && !busy && !dirty}
+            canEdit={
+              Boolean(stage.can_upload ?? stage.can_edit) && !busy && !dirty
+            }
             isLeader={isLeader}
             canUploadOwnReport={
               !isLeader &&
               stage.required_documents?.includes('individual_report') &&
               !stage.locked &&
               stage.status !== 'approved' &&
+              !stage.past_hard_deadline &&
               !busy &&
               !dirty
             }
@@ -267,17 +315,27 @@ function FormEditor({ project, workflow, stage, reload }) {
               {stage.checklist.completed_count}/{stage.checklist.required_count}{' '}
               required documents complete.
             </p>
-            {!stage.checklist.complete && (
+            {(!stage.checklist.complete ||
+              (stage.stage_no === 5 &&
+                !/^https?:\/\//i.test(project.github_url || ''))) && (
               <ul className="wf-missing">
                 {stage.checklist.items
                   .filter((item) => !item.complete)
                   .map((item) => (
                     <li key={`${item.doc_type}:${item.member_id}`}>
-                      {documentLabels[item.doc_type] ||
+                      {workflow.upload_limits?.document_limits?.[item.doc_type]
+                        ?.label ||
+                        documentLabels[item.doc_type] ||
                         `Form ${stage.stage_no} PDF`}
                       {item.member_name ? ` (${item.member_name})` : ''}
                     </li>
                   ))}
+                {stage.stage_no === 5 &&
+                  !/^https?:\/\//i.test(project.github_url || '') && (
+                    <li key="github_url">
+                      GitHub / Source Code URL (save in Form 5 details)
+                    </li>
+                  )}
               </ul>
             )}
             {!isLeader && (
@@ -294,7 +352,13 @@ function FormEditor({ project, workflow, stage, reload }) {
                   <button
                     className="wf-button wf-primary"
                     type="button"
-                    disabled={!stage.checklist.complete || dirty || busy}
+                    disabled={
+                      !stage.checklist.complete ||
+                      (stage.stage_no === 5 &&
+                        !/^https?:\/\//i.test(project.github_url || '')) ||
+                      dirty ||
+                      busy
+                    }
                     onClick={() => setConfirming(true)}
                   >
                     Submit to Advisor

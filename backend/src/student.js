@@ -35,12 +35,23 @@ const formTemplates = Object.freeze({
   ),
 })
 
+const httpUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .max(500)
+  .refine(
+    (value) => /^https?:\/\//i.test(value),
+    'Use an http:// or https:// URL.',
+  )
+
 const draftSchema = z.strictObject({
   data: z.record(z.string(), z.unknown()).optional(),
   overview: z.string().trim().max(5000).optional(),
   team_name: z.string().trim().min(1).max(150).optional(),
-  youtube_url: z.string().trim().url().max(500).nullable().optional(),
-  form4_video_url: z.string().trim().url().max(500).nullable().optional(),
+  youtube_url: httpUrlSchema.nullable().optional(),
+  form4_video_url: httpUrlSchema.nullable().optional(),
+  github_url: httpUrlSchema.nullable().optional(),
 })
 
 const submitSchema = z
@@ -122,6 +133,7 @@ export function studentRouter({ pool, config }) {
         stages: detail.stages.map((stage) => ({
           ...stage,
           can_edit: membership.isLeader && stage.can_edit,
+          can_upload: membership.isLeader && stage.can_upload,
           can_submit: membership.isLeader && stage.can_submit,
         })),
         change_requests: detail.change_requests,
@@ -170,7 +182,8 @@ export function studentRouter({ pool, config }) {
       input.overview !== undefined ||
       input.team_name !== undefined ||
       input.youtube_url !== undefined ||
-      input.form4_video_url !== undefined
+      input.form4_video_url !== undefined ||
+      input.github_url !== undefined
     ) {
       await transaction(pool, async (client) => {
         if (input.data !== undefined) {
@@ -188,6 +201,7 @@ export function studentRouter({ pool, config }) {
           'team_name',
           'youtube_url',
           'form4_video_url',
+          'github_url',
         ].filter((key) => input[key] !== undefined)
 
         if (projectFields.length > 0) {
@@ -234,6 +248,24 @@ export function studentRouter({ pool, config }) {
               ? `Missing individual report for ${item.member_name}.`
               : 'Required PDF is missing.',
           })),
+      )
+    }
+    if (
+      stage?.can_submit &&
+      stageNo === 5 &&
+      (!detail.project.github_url ||
+        !/^https?:\/\//i.test(detail.project.github_url))
+    ) {
+      throw new HttpError(
+        409,
+        'GITHUB_URL_REQUIRED',
+        'Provide a valid GitHub / source code URL before submitting Form 5.',
+        [
+          {
+            field: 'github_url',
+            message: 'GitHub / source code repository URL is required on Form 5.',
+          },
+        ],
       )
     }
 

@@ -4,7 +4,7 @@ import { documentChecklist, uploadLimits } from './document-checklist.js'
 
 const projectSummarySql = `
   SELECT p.id, p.title, p.overview, p.team_name, p.status, p.is_published,
-    p.thumbnail_url, p.youtube_url, p.form4_video_url, p.created_at,
+    p.thumbnail_url, p.youtube_url, p.form4_video_url, p.github_url, p.created_at,
     jsonb_build_object(
       'id', pe.id::text,
       'academic_year', pe.academic_year
@@ -82,7 +82,7 @@ export async function loadProjectWorkflowDetail(
     [projectId],
   )
   const extensionsResult = await db.query(
-    `SELECT de.id, de.stage_id, de.new_deadline, de.reason, de.granted_by,
+    `SELECT de.id, de.stage_id, de.new_deadline, de.new_hard_deadline, de.reason, de.granted_by,
       u.name AS granted_by_name, de.created_at
     FROM deadline_extensions de
     LEFT JOIN users u ON u.id = de.granted_by
@@ -281,10 +281,10 @@ export async function listProjectGroups(
   const periodIds = [...new Set(projects.map((project) => project.period.id))]
   const [stagesRes, periodDeadlinesRes, subsRes, extRes] = await Promise.all([
     db.query(
-      'SELECT id, stage_no, name, default_deadline, is_active, late_penalty_percent FROM form_stages ORDER BY stage_no',
+      'SELECT id, stage_no, name, default_deadline, hard_deadline, is_active, late_penalty_percent FROM form_stages ORDER BY stage_no',
     ),
     db.query(
-      `SELECT period_id, stage_id, name, deadline, is_active, late_penalty_percent, required_documents
+      `SELECT period_id, stage_id, name, deadline, hard_deadline, is_active, late_penalty_percent, required_documents
       FROM period_form_deadlines WHERE period_id = ANY($1::bigint[])`,
       [periodIds],
     ),
@@ -294,7 +294,7 @@ export async function listProjectGroups(
       [projectIds],
     ),
     db.query(
-      `SELECT id, project_id, stage_id, new_deadline, reason, created_at
+      `SELECT id, project_id, stage_id, new_deadline, new_hard_deadline, reason, created_at
       FROM deadline_extensions WHERE project_id = ANY($1::bigint[]) ORDER BY created_at, id`,
       [projectIds],
     ),
@@ -316,6 +316,7 @@ export async function listProjectGroups(
                 ...base,
                 name: override.name || base.name,
                 default_deadline: override.deadline,
+                hard_deadline: override.hard_deadline,
                 is_active: override.is_active,
                 late_penalty_percent: override.late_penalty_percent,
                 required_documents: override.required_documents,

@@ -221,17 +221,19 @@ export async function seed(pool, password = 'CapstoneDemo123!') {
       for (const [stageIndex, stageId] of stages.entries()) {
         const stageDef = stageDefaults[stageIndex]
         const deadline = new Date(Date.now() + offsets[stageIndex] * 86400000)
+        const hardDeadline = new Date(deadline.getTime() + 7 * 86400000)
         const requiredDocs = defaultRequiredDocuments(stageDef.no)
         await client.query(
           `INSERT INTO period_form_deadlines (
-            period_id, stage_id, name, deadline, is_active, late_penalty_percent, required_documents
-          ) VALUES ($1, $2, $3, $4, TRUE, 5, $5::jsonb)
+            period_id, stage_id, name, deadline, hard_deadline, is_active, late_penalty_percent, required_documents
+          ) VALUES ($1, $2, $3, $4, $5, TRUE, 5, $6::jsonb)
           ON CONFLICT (period_id, stage_id) DO NOTHING`,
           [
             periodId,
             stageId,
             stageDef.name,
             deadline,
+            hardDeadline,
             JSON.stringify(requiredDocs),
           ],
         )

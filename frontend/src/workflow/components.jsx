@@ -41,18 +41,36 @@ export function Feedback({ error, message, retry }) {
 }
 
 export function Deadline({ stage }) {
+  const closedPending =
+    stage.past_hard_deadline &&
+    stage.status !== 'approved' &&
+    stage.status !== 'submitted'
   return (
     <div
-      className={`wf-deadline${stage.overdue || stage.penalty?.applied ? ' is-late' : ''}`}
+      className={`wf-deadline${closedPending || stage.overdue || stage.penalty?.applied ? ' is-late' : ''}`}
     >
       <span>
-        Deadline{stage.deadline_source === 'extension' ? ' (extended)' : ''}
+        Soft deadline
+        {stage.deadline_source === 'extension' ? ' (extended)' : ''}
       </span>
       <strong>{formatWibDate(stage.deadline)}</strong>
-      {stage.penalty?.applied ? (
+      {stage.hard_deadline && (
+        <>
+          <span style={{ marginTop: '6px', display: 'block' }}>
+            Hard deadline (upload cutoff)
+            {stage.hard_deadline_source === 'extension' ? ' (extended)' : ''}
+          </span>
+          <strong>{formatWibDate(stage.hard_deadline)}</strong>
+        </>
+      )}
+      {closedPending ? (
+        <p>Past hard deadline · Uploads and form submission are closed.</p>
+      ) : stage.past_hard_deadline && stage.status === 'submitted' ? (
+        <p>Submitted · Edit and upload window (hard deadline) has closed.</p>
+      ) : stage.penalty?.applied ? (
         <p>Submitted late · {stage.penalty.percent}% penalty</p>
       ) : stage.penalty?.projected ? (
-        <p>Past deadline · {stage.penalty.percent}% submission penalty</p>
+        <p>Past soft deadline · {stage.penalty.percent}% submission penalty</p>
       ) : null}
     </div>
   )

@@ -15,9 +15,17 @@ export default function DocumentList({
 }) {
   const [viewing, setViewing] = useState(null)
   const [upload, setUpload] = useState(null)
-  const typedChecklist = stage.checklist.items.some(
-    (item) => item.doc_type !== `form_${stage.stage_no}`,
-  )
+  const typedChecklist =
+    Boolean(stage.checklist?.items?.length) &&
+    stage.checklist.items.some(
+      (item) =>
+        item.doc_type !== `form_${stage.stage_no}` &&
+        item.doc_type !== 'form_pdf',
+    )
+  const docLabel = (docType) =>
+    limits?.document_limits?.[docType]?.label ||
+    documentLabels[docType] ||
+    docType
   const maxReached =
     !typedChecklist &&
     stage.documents.length >= limits?.max_pdfs_per_form
@@ -77,6 +85,11 @@ export default function DocumentList({
           ? 'Upload every configured document. Each member uploads only their own Individual Report.'
           : `Upload at least one PDF. This form allows up to ${limits?.max_pdfs_per_form ?? 3} files.`}
       </p>
+      {stage.past_hard_deadline && (
+        <p className="wf-danger">
+          Uploads are closed because the hard deadline has passed.
+        </p>
+      )}
       {rows.map((item) => {
         const docs = stage.documents.filter(
           (doc) =>
@@ -99,7 +112,7 @@ export default function DocumentList({
             {typedChecklist && (
               <div className="wf-title-row">
                 <h3>
-                  {documentLabels[item.doc_type]}
+                  {docLabel(item.doc_type)}
                   {item.member_name ? ` · ${item.member_name}` : ''}
                 </h3>
                 <span
@@ -122,7 +135,7 @@ export default function DocumentList({
                 type="button"
                 onClick={() => setUpload({ docType: item.doc_type })}
               >
-                Upload {documentLabels[item.doc_type] || 'PDF'}
+                Upload {typedChecklist ? docLabel(item.doc_type) : 'PDF'}
               </button>
             )}
           </div>

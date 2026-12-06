@@ -1,7 +1,12 @@
 import { useState } from 'react'
 import { apiBlob } from '../api.js'
 import { adminRequest, formatDate, queryString, statusNames } from './api.js'
-import { formatWibDate, isoToWibInput, wibInputToIso } from './wib.js'
+import {
+  addDaysWibInput,
+  formatWibDate,
+  isoToWibInput,
+  wibInputToIso,
+} from './wib.js'
 import useApiResource from '../useApiResource.js'
 import {
   EmptyRow,
@@ -172,9 +177,27 @@ function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
       stage.deadline || new Date(Date.now() + 7 * 86400000).toISOString(),
     ),
   )
+  const [newHardDeadline, setNewHardDeadline] = useState(() =>
+    isoToWibInput(stage.hard_deadline) ||
+    addDaysWibInput(
+      isoToWibInput(
+        stage.deadline || new Date(Date.now() + 7 * 86400000).toISOString(),
+      ),
+      7,
+    ),
+  )
+  const [hardTouched, setHardTouched] = useState(false)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+
+  function handleSoftChange(value) {
+    setError(null)
+    setNewDeadline(value)
+    if (!hardTouched) {
+      setNewHardDeadline(addDaysWibInput(value, 7))
+    }
+  }
 
   async function submit(event) {
     event.preventDefault()
@@ -187,10 +210,35 @@ function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
       return
     }
     const iso = wibInputToIso(newDeadline)
-    if (stage.deadline && new Date(iso) <= new Date(stage.deadline)) {
+    const hardIso = newHardDeadline ? wibInputToIso(newHardDeadline) : null
+    if (stage.deadline && new Date(iso) < new Date(stage.deadline)) {
       setError(
         new Error(
-          'Deadline baru harus lebih lambat dari deadline yang sedang berlaku.',
+          'Soft deadline baru tidak boleh lebih awal dari soft deadline saat ini.',
+        ),
+      )
+      return
+    }
+    if (hardIso && new Date(hardIso) < new Date(iso)) {
+      setError(
+        new Error(
+          'Hard deadline baru tidak boleh lebih awal dari soft deadline baru.',
+        ),
+      )
+      return
+    }
+    const resolvedHardMs = hardIso
+      ? new Date(hardIso).getTime()
+      : new Date(iso).getTime() + 7 * 86400000
+    const softAdvanced =
+      !stage.deadline || new Date(iso) > new Date(stage.deadline)
+    const hardAdvanced =
+      !stage.hard_deadline ||
+      resolvedHardMs > new Date(stage.hard_deadline).getTime()
+    if (!softAdvanced && !hardAdvanced) {
+      setError(
+        new Error(
+          'Perpanjang minimal soft deadline atau hard deadline lebih lambat dari batas saat ini.',
         ),
       )
       return
@@ -203,10 +251,16 @@ function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
         `/admin/groups/${projectId}/stages/${stage.stage_no}/extension`,
         {
           method: 'POST',
-          body: { new_deadline: iso, reason: reason.trim() },
+          body: {
+            new_deadline: iso,
+            ...(hardIso ? { new_hard_deadline: hardIso } : {}),
+            reason: reason.trim(),
+          },
         },
       )
-      onExtended(`Deadline Form ${stage.stage_no} berhasil diperpanjang.`)
+      onExtended(
+        `Deadline & batas upload Form ${stage.stage_no} berhasil diperpanjang.`,
+      )
     } catch (failure) {
       setError(failure)
     } finally {
@@ -221,19 +275,42 @@ function ExtendDeadlineModal({ projectId, stage, onClose, onExtended }) {
       onClose={onClose}
     >
       <p className="admin-help">
-        Deadline aktif saat ini: <strong>{formatWibDate(stage.deadline)}</strong>
+        Soft deadline saat ini: <strong>{formatWibDate(stage.deadline)}</strong>
+        <br />
+        Hard deadline saat ini:{' '}
+        <strong>{formatWibDate(stage.hard_deadline)}</strong>
       </p>
       <form className="admin-form" onSubmit={submit}>
         <Notice error={error} />
         <div>
-          <label htmlFor="ext-deadline">Deadline baru (WIB)</label>
+          <label htmlFor="ext-deadline">Soft deadline baru (WIB)</label>
           <input
             id="ext-deadline"
             type="datetime-local"
             required
             value={newDeadline}
-            onChange={(event) => setNewDeadline(event.target.value)}
+            onChange={(event) => handleSoftChange(event.target.value)}
           />
+        </div>
+        <div>
+          <label htmlFor="ext-hard-deadline">
+            Hard deadline / tutup upload baru (WIB)
+          </label>
+          <input
+            id="ext-hard-deadline"
+            type="datetime-local"
+            value={newHardDeadline}
+            min={newDeadline || undefined}
+            onChange={(event) => {
+              setError(null)
+              setHardTouched(Boolean(event.target.value))
+              setNewHardDeadline(event.target.value)
+            }}
+          />
+          <p className="admin-help">
+            Default +7 hari (± 1 minggu) dari soft deadline baru agar grup dapat
+            mengunggah kembali.
+          </p>
         </div>
         <div>
           <label htmlFor="ext-reason">Alasan perpanjangan</label>
@@ -374,6 +451,19 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
             {data.project.members
               .map((m) => `${m.name}${m.is_leader ? ' (Ketua)' : ''}`)
               .join(', ')}
+            {data.project.github_url &&
+              /^https?:\/\//i.test(data.project.github_url) && (
+                <div style={{ marginTop: '6px' }}>
+                  <strong>GitHub / Source Code:</strong>{' '}
+                  <a
+                    href={data.project.github_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {data.project.github_url}
+                  </a>
+                </div>
+              )}
           </div>
 
           <div className="admin-stage-tabs" role="tablist" aria-label="Pilih form">
@@ -412,6 +502,8 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
                         activeStage.status}
                     </span>{' '}
                     {activeStage.locked && '• Terkunci'}
+                    {activeStage.past_hard_deadline &&
+                      ' • Upload ditutup (lewat hard deadline)'}
                   </p>
                 </div>
                 <button
@@ -424,8 +516,14 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
 
               <div className="admin-stage-meta-grid">
                 <div>
-                  <span className="admin-cell-secondary">Deadline berlaku</span>
-                  <strong>{formatWibDate(activeStage.deadline)}</strong>
+                  <span className="admin-cell-secondary">
+                    Soft &amp; Hard deadline
+                  </span>
+                  <strong>Soft: {formatWibDate(activeStage.deadline)}</strong>
+                  <span className="admin-cell-secondary">
+                    Hard (tutup upload):{' '}
+                    <strong>{formatWibDate(activeStage.hard_deadline)}</strong>
+                  </span>
                   {activeStage.deadline_source && (
                     <span className="admin-cell-secondary">
                       Sumber:{' '}
@@ -437,13 +535,17 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
                 </div>
                 <div>
                   <span className="admin-cell-secondary">Status keterlambatan</span>
-                  {activeStage.penalty.applied ? (
+                  {activeStage.past_hard_deadline ? (
+                    <strong className="admin-danger">
+                      Tutup upload (lewat hard deadline)
+                    </strong>
+                  ) : activeStage.penalty.applied ? (
                     <strong className="admin-danger">
                       Terlambat — Penalti {activeStage.penalty.percent}%
                     </strong>
                   ) : activeStage.overdue ? (
                     <strong className="admin-danger">
-                      Melewati deadline (proyeksi penalti{' '}
+                      Melewati soft deadline (proyeksi penalti{' '}
                       {activeStage.penalty.percent}%)
                     </strong>
                   ) : (
@@ -514,7 +616,12 @@ function GroupProjectDetailModal({ projectId, onClose, onUpdated }) {
                   <ul className="admin-history">
                     {activeStage.extensions.map((ext) => (
                       <li key={ext.id}>
-                        <strong>{formatWibDate(ext.new_deadline)}</strong>
+                        <strong>
+                          Soft: {formatWibDate(ext.new_deadline)}
+                          {ext.new_hard_deadline
+                            ? ` · Hard: ${formatWibDate(ext.new_hard_deadline)}`
+                            : ''}
+                        </strong>
                         <span className="admin-cell-secondary">
                           Oleh {ext.granted_by_name || 'Admin'}
                         </span>
