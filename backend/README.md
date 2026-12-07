@@ -56,6 +56,24 @@ Jika `.env` sudah ada, isi variabel yang belum tersedia tanpa menimpa konfiguras
 
 `db:seed` adalah perintah khusus development. Seed bisa dijalankan ulang, mempertahankan password akun yang sudah dibuat, dan menambah data contoh yang belum ada. Tidak ada proses seed otomatis ketika server dimulai.
 
+## Database dan bootstrap produksi
+
+`docker-compose.prod.yml` menjalankan PostgreSQL dengan volume persisten. Port database hanya di-bind ke `127.0.0.1`; jangan ubah binding ini menjadi port publik. Compose ini hanya menyediakan database, bukan container backend atau frontend.
+
+Di machine produksi, salin `production.env.example` menjadi `.env`, lalu isi semua nilai placeholder. Buat password database dan `JWT_ACCESS_SECRET` yang berbeda dengan generator acak, misalnya `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Pakai password database yang sama pada `POSTGRES_PASSWORD` dan `DATABASE_URL`; `.env` tidak boleh dimasukkan ke repository.
+
+```powershell
+docker compose --env-file .env -f docker-compose.prod.yml up -d db
+Set-Location backend
+npm ci
+npm run db:migrate
+npm run db:seed:prod
+```
+
+Set `NODE_ENV=production` dan isi `PROD_INITIAL_ADMIN_ID`, `PROD_INITIAL_ADMIN_NAME`, `PROD_INITIAL_ADMIN_EMAIL`, `PROD_INITIAL_ADMIN_PASSWORD`, serta `PROD_STUDENT_DEFAULT_PASSWORD` di `.env` sebelum bootstrap. Seed produksi membuat Super Admin awal, program studi Informatika, Form 1–5, dan lima akun Student dengan `student_staff_id` `001202400001` sampai `001202400005`; nama awalnya `Mahasiswa 1–5`. Tidak ada proyek atau akun demo yang dibuat. Kelima Student memakai satu password awal bersama dari environment; distribusikan dengan aman dan ganti setelah login pertama. Seed dapat dijalankan ulang tanpa mengganti password akun yang sudah ada.
+
+`npm run db:seed` tetap khusus development dan ditolak pada `NODE_ENV=production`. Perintah migrasi tidak membuat akun demo. Simpan volume PostgreSQL dan folder `UPLOAD_DIR` pada storage persisten, atur backup, dan jangan membuka port PostgreSQL ke internet.
+
 ## Data dummy
 
 Daftar akun, password awal, proyek, dan contoh request tersedia di [DUMMY_DATA.md](DUMMY_DATA.md).
