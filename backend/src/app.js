@@ -15,6 +15,7 @@ import { HttpError, errorHandler } from './errors.js'
 export function createApp({ pool, config, campusFetch = fetch }) {
   const app = express()
   app.disable('x-powered-by')
+  if (config.trustProxyHops) app.set('trust proxy', config.trustProxyHops)
   app.use(helmet())
   app.use(cors({ origin: config.corsOrigin, credentials: true }))
   app.use(

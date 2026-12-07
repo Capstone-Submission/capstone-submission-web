@@ -16,6 +16,11 @@ export function configFromEnv() {
     )
   }
 
+  const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS || 0)
+  if (!Number.isSafeInteger(trustProxyHops) || trustProxyHops < 0) {
+    throw new Error('TRUST_PROXY_HOPS must be a non-negative integer.')
+  }
+
   const configuredUploadDir = process.env.UPLOAD_DIR?.trim()
   const uploadDir = configuredUploadDir
     ? path.isAbsolute(configuredUploadDir)
@@ -28,6 +33,7 @@ export function configFromEnv() {
     jwtSecret: process.env.JWT_ACCESS_SECRET,
     port: Number(process.env.PORT || 4000),
     corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+    trustProxyHops,
     uploadDir,
     campusApiUrl: process.env.CAMPUS_API_URL,
     campusApiToken: process.env.CAMPUS_API_TOKEN,

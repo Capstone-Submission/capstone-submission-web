@@ -56,23 +56,29 @@ Jika `.env` sudah ada, isi variabel yang belum tersedia tanpa menimpa konfiguras
 
 `db:seed` adalah perintah khusus development. Seed bisa dijalankan ulang, mempertahankan password akun yang sudah dibuat, dan menambah data contoh yang belum ada. Tidak ada proses seed otomatis ketika server dimulai.
 
-## Database dan bootstrap produksi
+## Produksi: Docker Compose, Nginx, dan Cloudflare Tunnel
 
-`docker-compose.prod.yml` menjalankan PostgreSQL dengan volume persisten. Port database hanya di-bind ke `127.0.0.1`; jangan ubah binding ini menjadi port publik. Compose ini hanya menyediakan database, bukan container backend atau frontend.
+Stack produksi menjalankan PostgreSQL, API Node.js, frontend hasil build yang disajikan Nginx, serta `cloudflared`. Database hanya terhubung ke jaringan internal Docker; tidak ada port database, API, atau Nginx yang dipublikasikan ke host. Cloudflare Tunnel meneruskan trafik HTTPS publik ke `http://nginx:80`. Folder upload dan database memakai volume persisten.
 
-Di machine produksi, salin `production.env.example` menjadi `.env`, lalu isi semua nilai placeholder. Buat password database dan `JWT_ACCESS_SECRET` yang berbeda dengan generator acak, misalnya `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Pakai password database yang sama pada `POSTGRES_PASSWORD` dan `DATABASE_URL`; `.env` tidak boleh dimasukkan ke repository.
+Di Linux server, salin `production.env.example` menjadi `.env`. Isi nilai yang kosong, set `CORS_ORIGIN` ke origin HTTPS domain publik, dan gunakan password acak berupa hex supaya aman di dalam URL database. Contoh generator untuk password database dan JWT secret:
 
-```powershell
-docker compose --env-file .env -f docker-compose.prod.yml up -d db
-Set-Location backend
-npm ci
-npm run db:migrate
-npm run db:seed:prod
+```sh
+openssl rand -hex 32
 ```
 
-Set `NODE_ENV=production` dan isi `PROD_INITIAL_ADMIN_ID`, `PROD_INITIAL_ADMIN_NAME`, `PROD_INITIAL_ADMIN_EMAIL`, `PROD_INITIAL_ADMIN_PASSWORD`, serta `PROD_STUDENT_DEFAULT_PASSWORD` di `.env` sebelum bootstrap. Seed produksi membuat Super Admin awal, program studi Informatika, Form 1–5, dan lima akun Student dengan `student_staff_id` `001202400001` sampai `001202400005`; nama awalnya `Mahasiswa 1–5`. Tidak ada proyek atau akun demo yang dibuat. Kelima Student memakai satu password awal bersama dari environment; distribusikan dengan aman dan ganti setelah login pertama. Seed dapat dijalankan ulang tanpa mengganti password akun yang sudah ada.
+Masukkan password database yang sama ke `POSTGRES_PASSWORD` dan bagian password di `DATABASE_URL`, dengan format `postgresql://capstone_app:<password-hex>@db:5432/capstone_prod`; URL memakai host `db` dan port `5432` agar API dan migrasi tersambung dari jaringan Compose. Isi `CLOUDFLARE_TUNNEL_TOKEN` dari dashboard Cloudflare. Konfigurasikan Public Hostname tunnel untuk domain Anda dengan service `http://nginx:80`. Jangan commit `.env`.
 
-`npm run db:seed` tetap khusus development dan ditolak pada `NODE_ENV=production`. Perintah migrasi tidak membuat akun demo. Simpan volume PostgreSQL dan folder `UPLOAD_DIR` pada storage persisten, atur backup, dan jangan membuka port PostgreSQL ke internet.
+Deploy membangun image frontend/backend, menyalakan database, menerapkan migrasi, lalu menjalankan stack. Seed awal sengaja terpisah dan hanya dijalankan saat bootstrap:
+
+```sh
+chmod +x deploy.sh seed-production.sh
+./deploy.sh
+./seed-production.sh
+```
+
+`seed-production.sh` memerlukan `PROD_INITIAL_ADMIN_ID`, `PROD_INITIAL_ADMIN_NAME`, `PROD_INITIAL_ADMIN_EMAIL`, `PROD_INITIAL_ADMIN_PASSWORD`, dan `PROD_STUDENT_DEFAULT_PASSWORD`. Seed membuat Super Admin, program studi Informatika, Form 1–5, serta lima akun Student dengan ID `001202400001` sampai `001202400005` dan nama `Mahasiswa 1–5`. Tidak ada akun atau proyek demo. Password awal Student sama; bagikan dengan aman dan minta mereka menggantinya setelah login. Seed dapat diulang tanpa mengganti password akun yang sudah ada.
+
+Jalankan `./deploy.sh` kembali untuk deploy berikutnya; script tidak menjalankan seed. `npm run db:seed` tetap khusus development. Cloudflare Tunnel menangani TLS publik, sedangkan Nginx menerima HTTP hanya di jaringan Docker. Pastikan ukuran upload yang diizinkan aplikasi juga sesuai batas upload paket/domain Cloudflare Anda.
 
 ## Data dummy
 
