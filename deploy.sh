@@ -10,6 +10,31 @@ if [[ ! -f "$ENV_FILE" ]]; then
   exit 1
 fi
 
+set -a
+source "$ENV_FILE"
+set +a
+
+for name in \
+  POSTGRES_DB \
+  POSTGRES_USER \
+  POSTGRES_PASSWORD \
+  DATABASE_URL \
+  JWT_ACCESS_SECRET \
+  CORS_ORIGIN \
+  CLOUDFLARE_TUNNEL_TOKEN; do
+  value="${!name:-}"
+  if [[ -z "$value" || "$value" == *REPLACE_WITH* ]]; then
+    echo "Set $name in .env; template placeholders cannot be deployed." >&2
+    exit 1
+  fi
+done
+
+expected_database_url="postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}"
+if [[ "$DATABASE_URL" != "$expected_database_url" ]]; then
+  echo "DATABASE_URL must use the configured credentials and internal db:5432 host." >&2
+  exit 1
+fi
+
 COMPOSE=(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE")
 
 "${COMPOSE[@]}" config --quiet

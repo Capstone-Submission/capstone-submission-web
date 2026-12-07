@@ -60,7 +60,7 @@ Jika `.env` sudah ada, isi variabel yang belum tersedia tanpa menimpa konfiguras
 
 Stack produksi menjalankan PostgreSQL, API Node.js, frontend hasil build yang disajikan Nginx, serta `cloudflared`. Database hanya terhubung ke jaringan internal Docker; tidak ada port database, API, atau Nginx yang dipublikasikan ke host. Cloudflare Tunnel meneruskan trafik HTTPS publik ke `http://nginx:80`. Folder upload dan database memakai volume persisten.
 
-Di Linux server, salin `production.env.example` menjadi `.env`. Isi nilai yang kosong, set `CORS_ORIGIN` ke origin HTTPS domain publik, dan gunakan password acak berupa hex supaya aman di dalam URL database. Contoh generator untuk password database dan JWT secret:
+Di Linux server, salin `production.env.example` menjadi `.env`, lalu ganti semua nilai `REPLACE_WITH_...`. Set `CORS_ORIGIN` ke origin HTTPS domain publik dan gunakan password acak berupa hex supaya aman di dalam URL database. `deploy.sh` dan `seed-production.sh` menolak template yang belum diganti. Contoh generator untuk password database dan JWT secret:
 
 ```sh
 openssl rand -hex 32
