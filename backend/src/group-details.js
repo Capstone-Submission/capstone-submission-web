@@ -32,7 +32,7 @@ const projectSummarySql = `
       FROM project_members pm
       JOIN users u ON u.id = pm.user_id
       LEFT JOIN study_programs sp ON sp.id = pm.study_program_id
-      WHERE pm.project_id = p.id
+      WHERE pm.project_id = p.id AND pm.removed_at IS NULL
     ), '[]'::jsonb) AS members
   FROM projects p
   JOIN periods pe ON pe.id = p.period_id
@@ -262,7 +262,7 @@ export async function listProjectGroups(
           'is_leader', pm.is_leader
         ) ORDER BY pm.is_leader DESC, u.name)
         FROM project_members pm JOIN users u ON u.id = pm.user_id
-        WHERE pm.project_id = p.id
+        WHERE pm.project_id = p.id AND pm.removed_at IS NULL
       ), '[]'::jsonb) AS members
     FROM projects p
     JOIN periods pe ON pe.id = p.period_id

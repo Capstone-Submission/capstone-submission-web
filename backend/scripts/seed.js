@@ -309,7 +309,8 @@ export async function seed(pool, password = 'CapstoneDemo123!') {
       `INSERT INTO project_members (project_id, user_id, study_program_id)
       SELECT $1, $2, $3
       WHERE NOT EXISTS (
-        SELECT 1 FROM project_members WHERE project_id = $1 AND user_id = $2
+        SELECT 1 FROM project_members
+        WHERE project_id = $1 AND user_id = $2 AND removed_at IS NULL
       )`,
       [
         projects.review,

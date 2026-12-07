@@ -86,7 +86,7 @@ async function resolveStudentProject(db, userId) {
     `SELECT pm.id AS member_id, pm.is_leader, p.id AS project_id
     FROM project_members pm
     JOIN projects p ON p.id = pm.project_id
-    WHERE pm.user_id = $1
+    WHERE pm.user_id = $1 AND pm.removed_at IS NULL
     ORDER BY p.created_at DESC, p.id DESC
     LIMIT 1`,
     [userId],

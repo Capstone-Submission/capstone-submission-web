@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { apiBlob } from '../api.js'
+import GroupEditor from './GroupEditor.jsx'
 import { adminRequest, formatDate, queryString, statusNames } from './api.js'
 import {
   addDaysWibInput,
@@ -806,6 +807,7 @@ export default function ProjectsPage() {
   const periods = useApiResource('/public/periods')
   const [activeProjectId, setActiveProjectId] = useState(null)
   const [editor, setEditor] = useState(null)
+  const [groupEditor, setGroupEditor] = useState(null)
   const [history, setHistory] = useState(null)
   const [message, setMessage] = useState('')
 
@@ -818,6 +820,19 @@ export default function ProjectsPage() {
             Manage groups, advisors, publication status, form progress, late
             penalties, and deadline extensions.
           </p>
+        </div>
+        <div className="admin-actions">
+          <button
+            type="button"
+            className="admin-primary"
+            disabled={!periods.payload?.data?.length}
+            onClick={() => {
+              setMessage('')
+              setGroupEditor({ project: null })
+            }}
+          >
+            Create group
+          </button>
         </div>
       </div>
 
@@ -879,6 +894,12 @@ export default function ProjectsPage() {
       <Notice message={message} />
       <ResourceState resource={result} />
       <Notice error={lookup.error} retry={lookup.reload} />
+      <Notice error={periods.error} retry={periods.reload} />
+      {periods.payload && !periods.payload.data.length && (
+        <p className="admin-help">
+          Create an academic period before creating a group project.
+        </p>
+      )}
 
       {result.payload && (
         <>
@@ -968,6 +989,16 @@ export default function ProjectsPage() {
                         </button>
                         <button
                           type="button"
+                          onClick={() => {
+                            setMessage('')
+                            setGroupEditor({ project: group })
+                          }}
+                          aria-label={`Assign students to ${group.team_name || group.title}`}
+                        >
+                          Assign students
+                        </button>
+                        <button
+                          type="button"
                           disabled={!lookup.payload}
                           onClick={() => {
                             setMessage('')
@@ -1013,6 +1044,20 @@ export default function ProjectsPage() {
           projectId={activeProjectId}
           onClose={() => setActiveProjectId(null)}
           onUpdated={result.reload}
+        />
+      )}
+
+      {groupEditor && (
+        <GroupEditor
+          project={groupEditor.project}
+          periods={periods.payload?.data || []}
+          staff={lookup.payload?.data.staff || []}
+          onClose={() => setGroupEditor(null)}
+          onSaved={(text) => {
+            setGroupEditor(null)
+            setMessage(text)
+            result.reload()
+          }}
         />
       )}
 

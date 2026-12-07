@@ -107,7 +107,7 @@ test('migrations and dummy seed are repeatable and preserve existing account pas
   )
   const peerReviewStudent = await pool.query(
     `SELECT project_id FROM project_members
-    WHERE user_id = $1 AND project_id = $2`,
+    WHERE user_id = $1 AND project_id = $2 AND removed_at IS NULL`,
     [samples.users['DUMMY-STUDENT-11'], samples.projects.review],
   )
   assert.equal(peerReviewStudent.rowCount, 1)

@@ -252,6 +252,174 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: pe ? [{ ...pe }] : [], rowCount: pe ? 1 : 0 })
     }
 
+    if (q.startsWith("SELECT COUNT(*) FROM users u WHERE u.role = 'student'")) {
+      const periodId = String(params[0])
+      const term = String(params[1] || '').replace(/^%|%$/g, '').toLowerCase()
+      const rows = state.users.filter((user) => {
+        const assigned = state.projectMembers.some((member) => {
+          const project = state.projects.find((item) => item.id === member.project_id)
+          return (
+            member.removed_at == null &&
+            member.user_id === user.id &&
+            project?.period_id === periodId
+          )
+        })
+        return (
+          user.role === 'student' &&
+          user.is_active &&
+          user.study_program_id != null &&
+          !assigned &&
+          (!term ||
+            user.name.toLowerCase().includes(term) ||
+            user.student_staff_id.toLowerCase().includes(term))
+        )
+      })
+      return Promise.resolve({ rows: [{ count: String(rows.length) }], rowCount: 1 })
+    }
+
+    if (q.startsWith('SELECT u.id::text, u.student_staff_id, u.name, sp.name AS study_program FROM users u')) {
+      const periodId = String(params[0])
+      const term = String(params[1] || '').replace(/^%|%$/g, '').toLowerCase()
+      const rows = state.users
+        .filter((user) => {
+          const assigned = state.projectMembers.some((member) => {
+            const project = state.projects.find((item) => item.id === member.project_id)
+            return (
+              member.removed_at == null &&
+              member.user_id === user.id &&
+              project?.period_id === periodId
+            )
+          })
+          return (
+            user.role === 'student' &&
+            user.is_active &&
+            user.study_program_id != null &&
+            !assigned &&
+            (!term ||
+              user.name.toLowerCase().includes(term) ||
+              user.student_staff_id.toLowerCase().includes(term))
+          )
+        })
+        .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+        .slice(Number(params[3]), Number(params[3]) + Number(params[2]))
+        .map((user) => ({
+          id: user.id,
+          student_staff_id: user.student_staff_id,
+          name: user.name,
+          study_program: state.studyPrograms.find(
+            (program) => program.id === user.study_program_id,
+          )?.name,
+        }))
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('SELECT id, study_program_id FROM users WHERE id = ANY($1::bigint[])')) {
+      const ids = params[0].map(String)
+      const rows = state.users
+        .filter((user) => ids.includes(user.id) && user.role === 'student' && user.is_active)
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map(({ id, study_program_id }) => ({ id, study_program_id }))
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('SELECT id, period_id FROM projects WHERE id = $1 FOR UPDATE')) {
+      const project = state.projects.find((item) => item.id === String(params[0]))
+      return Promise.resolve({
+        rows: project ? [{ id: project.id, period_id: project.period_id }] : [],
+        rowCount: project ? 1 : 0,
+      })
+    }
+
+    if (q.startsWith('SELECT pm.user_id, p.id AS project_id, p.team_name FROM project_members pm JOIN projects p')) {
+      const periodId = String(params[0])
+      const ids = params[1].map(String)
+      const rows = state.projectMembers
+        .filter((member) => {
+          const project = state.projects.find((item) => item.id === member.project_id)
+          return (
+            member.removed_at == null &&
+            ids.includes(member.user_id) &&
+            project?.period_id === periodId
+          )
+        })
+        .map((member) => {
+          const project = state.projects.find((item) => item.id === member.project_id)
+          return {
+            user_id: member.user_id,
+            project_id: project.id,
+            team_name: project.team_name,
+          }
+        })
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('SELECT user_id, is_leader FROM project_members WHERE project_id = $1 AND removed_at IS NULL FOR UPDATE')) {
+      const rows = state.projectMembers
+        .filter(
+          (member) =>
+            member.project_id === String(params[0]) &&
+            member.removed_at == null,
+        )
+        .map((member) => ({
+          user_id: member.user_id,
+          is_leader: member.is_leader,
+        }))
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('UPDATE project_members SET removed_at = NOW(), is_leader = FALSE')) {
+      const ids = params[1].map(String)
+      const members = state.projectMembers.filter(
+        (member) =>
+          member.project_id === String(params[0]) &&
+          ids.includes(member.user_id) &&
+          member.removed_at == null,
+      )
+      for (const member of members) {
+        member.removed_at = new Date()
+        member.is_leader = false
+      }
+      return Promise.resolve({ rows: [], rowCount: members.length })
+    }
+
+    if (q.startsWith('UPDATE project_members SET is_leader = (user_id = $2) WHERE project_id = $1')) {
+      const members = state.projectMembers.filter(
+        (member) =>
+          member.project_id === String(params[0]) &&
+          member.removed_at == null,
+      )
+      for (const member of members) {
+        member.is_leader = member.user_id === String(params[1])
+      }
+      return Promise.resolve({ rows: [], rowCount: members.length })
+    }
+
+    if (q.startsWith('INSERT INTO projects ( title, team_name, advisor_id, period_id, status, is_published')) {
+      const row = {
+        id: nextId(),
+        title: params[0],
+        team_name: params[1],
+        advisor_id: params[2],
+        period_id: String(params[3]),
+        status: 'draft',
+        is_published: false,
+      }
+      state.projects.push(row)
+      return Promise.resolve({ rows: [{ ...row }], rowCount: 1 })
+    }
+
+    if (q.startsWith('INSERT INTO project_members ( project_id, user_id, study_program_id, is_leader')) {
+      const row = {
+        id: nextId(),
+        project_id: String(params[0]),
+        user_id: String(params[1]),
+        study_program_id: String(params[2]),
+        is_leader: params[3] === undefined ? false : params[3],
+      }
+      state.projectMembers.push(row)
+      return Promise.resolve({ rows: [{ user_id: row.user_id, is_leader: row.is_leader }], rowCount: 1 })
+    }
+
     if (q.startsWith('SELECT id, academic_year FROM periods ORDER BY')) {
       return Promise.resolve({ rows: [...state.periods].reverse(), rowCount: state.periods.length })
     }
@@ -432,7 +600,9 @@ function createWorkflowMockPool() {
     }
 
     if (q.includes('FROM project_members pm JOIN projects p ON p.id = pm.project_id WHERE pm.user_id = $1')) {
-      const pm = state.projectMembers.find((m) => m.user_id === String(params[0]))
+      const pm = state.projectMembers.find(
+        (m) => m.user_id === String(params[0]) && m.removed_at == null,
+      )
       if (!pm) return Promise.resolve({ rows: [], rowCount: 0 })
       return Promise.resolve({
         rows: [{ member_id: pm.id, is_leader: pm.is_leader, project_id: pm.project_id }],
@@ -446,7 +616,7 @@ function createWorkflowMockPool() {
       const pe = state.periods.find((item) => item.id === p.period_id) || state.periods[0]
       const a = state.users.find((u) => u.id === p.advisor_id)
       const members = state.projectMembers
-        .filter((m) => m.project_id === p.id)
+        .filter((m) => m.project_id === p.id && m.removed_at == null)
         .map((m) => {
           const u = state.users.find((usr) => usr.id === m.user_id)
           return {
@@ -475,10 +645,15 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: p ? [{ id: p.id }] : [], rowCount: p ? 1 : 0 })
     }
 
-    if (q.includes('FROM projects p LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = $2 WHERE p.id = $1')) {
+    if (q.includes('FROM projects p LEFT JOIN project_members pm ON pm.project_id = p.id')) {
       const p = state.projects.find((item) => item.id === String(params[0]))
       if (!p) return Promise.resolve({ rows: [], rowCount: 0 })
-      const pm = state.projectMembers.find((m) => m.project_id === p.id && m.user_id === String(params[1]))
+      const pm = state.projectMembers.find(
+        (m) =>
+          m.project_id === p.id &&
+          m.user_id === String(params[1]) &&
+          m.removed_at == null,
+      )
       return Promise.resolve({
         rows: [{
           id: p.id,
@@ -970,9 +1145,13 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: active ? [active] : [], rowCount: active ? 1 : 0 })
     }
 
-    if (q === 'SELECT user_id FROM project_members WHERE project_id = $1') {
+    if (q === 'SELECT user_id FROM project_members WHERE project_id = $1 AND removed_at IS NULL') {
       const rows = state.projectMembers
-        .filter((member) => member.project_id === String(params[0]))
+        .filter(
+          (member) =>
+            member.project_id === String(params[0]) &&
+            member.removed_at == null,
+        )
         .map((member) => ({ user_id: member.user_id }))
       return Promise.resolve({ rows, rowCount: rows.length })
     }
@@ -1042,9 +1221,18 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: [row], rowCount: 1 })
     }
 
-    if (q.includes('FROM project_members pm JOIN users u ON u.id = pm.user_id WHERE pm.project_id = $1 AND u.id <> $2')) {
+    if (
+      q.includes(
+        'FROM project_members pm JOIN users u ON u.id = pm.user_id WHERE pm.project_id = $1',
+      ) &&
+      q.includes('u.id <> $2')
+    ) {
       const rows = state.projectMembers
-        .filter((m) => m.project_id === String(params[0]) && m.user_id !== String(params[1]))
+        .filter((m) =>
+          m.project_id === String(params[0]) &&
+          m.removed_at == null &&
+          m.user_id !== String(params[1]),
+        )
         .map((m) => {
           const u = state.users.find((usr) => usr.id === m.user_id)
           return { id: u.id, student_staff_id: u.student_staff_id, name: u.name, is_leader: m.is_leader }
@@ -1054,7 +1242,9 @@ function createWorkflowMockPool() {
 
     if (q.includes('FROM project_members pm JOIN users u ON u.id = pm.user_id WHERE pm.project_id = $1')) {
       const rows = state.projectMembers
-        .filter((m) => m.project_id === String(params[0]))
+        .filter(
+          (m) => m.project_id === String(params[0]) && m.removed_at == null,
+        )
         .map((m) => {
           const u = state.users.find((usr) => usr.id === m.user_id)
           return { id: u.id, student_staff_id: u.student_staff_id, name: u.name, is_leader: m.is_leader }
@@ -1064,7 +1254,10 @@ function createWorkflowMockPool() {
 
     if (q.startsWith('SELECT 1 FROM project_members WHERE project_id = $1 AND user_id = $2')) {
       const exists = state.projectMembers.some(
-        (m) => m.project_id === String(params[0]) && m.user_id === String(params[1]),
+        (m) =>
+          m.project_id === String(params[0]) &&
+          m.user_id === String(params[1]) &&
+          m.removed_at == null,
       )
       return Promise.resolve({ rows: exists ? [{ '?column?': 1 }] : [], rowCount: exists ? 1 : 0 })
     }
@@ -2507,4 +2700,218 @@ test('admin Batas file supports full CRUD and connects custom document types to 
   )
   assert.equal(blockedByDocs.status, 409)
   assert.equal(blockedByDocs.body.error.code, 'DOCUMENT_TYPE_IN_USE')
+})
+
+test('admin creates project-groups, assigns students, and prevents duplicate period assignments', async () => {
+  const candidates = await jsonReq(
+    'GET',
+    '/admin/groups/candidates?period_id=1',
+    undefined,
+    '1',
+  )
+  assert.equal(candidates.status, 200)
+  assert.ok(candidates.body.data.some((student) => student.id === '6'))
+
+  const invalidLeader = await jsonReq(
+    'POST',
+    '/admin/groups',
+    {
+      title: 'New Capstone',
+      team_name: 'Team New',
+      period_id: '1',
+      student_ids: ['6'],
+      leader_id: '7',
+    },
+    '1',
+  )
+  assert.equal(invalidLeader.status, 400)
+  assert.equal(invalidLeader.body.error.code, 'VALIDATION_ERROR')
+
+  const created = await jsonReq(
+    'POST',
+    '/admin/groups',
+    {
+      title: 'New Capstone',
+      team_name: 'Team New',
+      period_id: '1',
+      student_ids: ['6'],
+      leader_id: '6',
+    },
+    '1',
+  )
+  assert.equal(created.status, 201)
+  assert.equal(created.body.data.status, 'draft')
+  assert.deepEqual(created.body.data.members, [
+    { user_id: '6', is_leader: true },
+  ])
+
+  const emptyGroup = await jsonReq(
+    'POST',
+    '/admin/groups',
+    {
+      title: 'Unassigned Capstone',
+      team_name: 'Team Waiting',
+      period_id: '1',
+      student_ids: [],
+      leader_id: null,
+    },
+    '1',
+  )
+  assert.equal(emptyGroup.status, 201)
+  assert.deepEqual(emptyGroup.body.data.members, [])
+
+  const assignedFromEmptyGroup = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { student_ids: ['7'] },
+    '1',
+  )
+  assert.equal(assignedFromEmptyGroup.status, 201)
+  assert.deepEqual(assignedFromEmptyGroup.body.data.members, [
+    { user_id: '7', is_leader: true },
+  ])
+
+  const invalidMemberLeader = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { student_ids: ['8'], leader_id: '9' },
+    '1',
+  )
+  assert.equal(invalidMemberLeader.status, 400)
+  assert.equal(invalidMemberLeader.body.error.code, 'INVALID_GROUP_LEADER')
+
+  const addedMember = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { student_ids: ['8'] },
+    '1',
+  )
+  assert.equal(addedMember.status, 201)
+  assert.deepEqual(addedMember.body.data.members, [
+    { user_id: '8', is_leader: false },
+  ])
+  assert.equal(
+    pool.state.projectMembers.find(
+      (member) =>
+        member.project_id === emptyGroup.body.data.id &&
+        member.user_id === '7',
+    ).is_leader,
+    true,
+  )
+
+  const changedExistingLeader = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { student_ids: [], leader_id: '8' },
+    '1',
+  )
+  assert.equal(changedExistingLeader.status, 201)
+  assert.deepEqual(changedExistingLeader.body.data.members, [])
+  assert.equal(
+    pool.state.projectMembers.find(
+      (member) =>
+        member.project_id === emptyGroup.body.data.id &&
+        member.user_id === '7',
+    ).is_leader,
+    false,
+  )
+  assert.equal(
+    pool.state.projectMembers.find(
+      (member) =>
+        member.project_id === emptyGroup.body.data.id &&
+        member.user_id === '8',
+    ).is_leader,
+    true,
+  )
+
+  const changedLeader = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { student_ids: ['11'], leader_id: '11' },
+    '1',
+  )
+  assert.equal(changedLeader.status, 201)
+  assert.deepEqual(changedLeader.body.data.members, [
+    { user_id: '11', is_leader: true },
+  ])
+
+  const missingReplacementLeader = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { remove_student_ids: ['11'] },
+    '1',
+  )
+  assert.equal(missingReplacementLeader.status, 400)
+  assert.equal(
+    missingReplacementLeader.body.error.code,
+    'GROUP_LEADER_REQUIRED',
+  )
+
+  const invalidUnassignment = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { remove_student_ids: ['9'] },
+    '1',
+  )
+  assert.equal(invalidUnassignment.status, 400)
+  assert.equal(invalidUnassignment.body.error.code, 'INVALID_GROUP_MEMBERS')
+
+  const unassignedMember = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { remove_student_ids: ['7'], leader_id: '11' },
+    '1',
+  )
+  assert.equal(unassignedMember.status, 201)
+  assert.deepEqual(unassignedMember.body.data.removed_user_ids, ['7'])
+
+  const unassignedLeader = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { remove_student_ids: ['11'], leader_id: '8' },
+    '1',
+  )
+  assert.equal(unassignedLeader.status, 201)
+  assert.equal(unassignedLeader.body.data.leader_id, '8')
+
+  const emptyGroupMembers = pool.state.projectMembers.filter(
+    (member) =>
+      member.project_id === emptyGroup.body.data.id && member.removed_at == null,
+  )
+  const archivedGroupMembers = pool.state.projectMembers.filter(
+    (member) =>
+      member.project_id === emptyGroup.body.data.id && member.removed_at != null,
+  )
+  assert.deepEqual(
+    emptyGroupMembers.map((member) => member.user_id).sort(),
+    ['8'],
+  )
+  assert.deepEqual(
+    archivedGroupMembers.map((member) => member.user_id).sort(),
+    ['11', '7'],
+  )
+  assert.equal(
+    emptyGroupMembers.find((member) => member.user_id === '8').is_leader,
+    true,
+  )
+
+  const reassignment = await jsonReq(
+    'POST',
+    '/admin/groups/10/members',
+    { student_ids: ['6'] },
+    '1',
+  )
+  assert.equal(reassignment.status, 409)
+  assert.equal(reassignment.body.error.code, 'STUDENT_ALREADY_ASSIGNED')
+
+  const remaining = await jsonReq(
+    'GET',
+    '/admin/groups/candidates?period_id=1',
+    undefined,
+    '1',
+  )
+  assert.equal(remaining.status, 200)
+  assert.equal(remaining.body.data.some((student) => student.id === '6'), false)
+  assert.equal(remaining.body.data.some((student) => student.id === '7'), true)
+  assert.equal(remaining.body.data.some((student) => student.id === '11'), true)
 })

@@ -59,7 +59,8 @@ export async function loadProjectAccess(db, user, projectId) {
     `SELECT p.id, p.advisor_id, p.status, p.is_published,
       pm.id AS member_id, pm.is_leader
     FROM projects p
-    LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = $2
+    LEFT JOIN project_members pm ON pm.project_id = p.id
+      AND pm.user_id = $2 AND pm.removed_at IS NULL
     WHERE p.id = $1`,
     [projectId, user.id],
   )

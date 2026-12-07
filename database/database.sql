@@ -61,6 +61,7 @@ CREATE TABLE project_members (
     user_id BIGINT NOT NULL,
     study_program_id BIGINT,
     is_leader BOOLEAN NOT NULL DEFAULT FALSE,
+    removed_at TIMESTAMPTZ,
     CONSTRAINT fk_project_members_project
         FOREIGN KEY (project_id) REFERENCES projects(id),
     CONSTRAINT fk_project_members_user
@@ -199,6 +200,9 @@ CREATE INDEX idx_projects_advisor_id ON projects(advisor_id);
 CREATE INDEX idx_projects_period_id ON projects(period_id);
 CREATE INDEX idx_project_members_project_id ON project_members(project_id);
 CREATE INDEX idx_project_members_user_id ON project_members(user_id);
+CREATE UNIQUE INDEX idx_project_members_active_project_user
+    ON project_members(project_id, user_id)
+    WHERE removed_at IS NULL;
 CREATE INDEX idx_stage_submissions_project_id ON stage_submissions(project_id);
 CREATE INDEX idx_stage_submissions_stage_id ON stage_submissions(stage_id);
 CREATE INDEX idx_documents_stage_submission_id ON documents(stage_submission_id);

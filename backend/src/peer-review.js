@@ -143,7 +143,7 @@ export async function loadPeerReviewGateStates(
       ? await getActiveQuestionnaire(db)
       : activeQuestionnaire
   const membersRes = await db.query(
-    'SELECT user_id FROM project_members WHERE project_id = $1',
+    'SELECT user_id FROM project_members WHERE project_id = $1 AND removed_at IS NULL',
     [projectId],
   )
   const memberIds = membersRes.rows.map((row) => String(row.user_id))
@@ -227,7 +227,7 @@ export async function loadStudentPeerReviewState(
     `SELECT u.id, u.student_staff_id, u.name, pm.is_leader
     FROM project_members pm
     JOIN users u ON u.id = pm.user_id
-    WHERE pm.project_id = $1 AND u.id <> $2
+    WHERE pm.project_id = $1 AND pm.removed_at IS NULL AND u.id <> $2
     ORDER BY pm.is_leader DESC, u.name`,
     [projectId, studentId],
   )
@@ -357,7 +357,7 @@ export async function submitStudentPeerReview(
     }
 
     const memberRes = await client.query(
-      'SELECT 1 FROM project_members WHERE project_id = $1 AND user_id = $2',
+      'SELECT 1 FROM project_members WHERE project_id = $1 AND user_id = $2 AND removed_at IS NULL',
       [projectId, input.reviewed_user_id],
     )
     if (!memberRes.rowCount) {
@@ -542,7 +542,7 @@ export async function loadGroupPeerReviewSummary(
     `SELECT u.id, u.student_staff_id, u.name, pm.is_leader
     FROM project_members pm
     JOIN users u ON u.id = pm.user_id
-    WHERE pm.project_id = $1
+    WHERE pm.project_id = $1 AND pm.removed_at IS NULL
     ORDER BY pm.is_leader DESC, u.name`,
     [projectId],
   )

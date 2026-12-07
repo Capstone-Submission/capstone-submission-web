@@ -61,7 +61,7 @@ Student yang belum ditempatkan dalam kelompok mendapat pesan untuk menghubungi A
 
 ## Menu Admin
 
-Menu Admin Grup dan Proyek digabung di `/admin/projects`; pengaturan periode dan deadline digabung di `/admin/periods`. Route lama `/admin/groups` dan `/admin/form-stages` mengarahkan ke menu penggantinya. Pengambilan PDF pada detail proyek Admin tetap memakai API berizin dan access token di memori.
+Menu Admin Grup dan Proyek digabung di `/admin/projects`; Admin dapat membuat project-group kosong atau bersama mahasiswa dan ketuanya, lalu mengelola anggota dari aksi **Assign students** pada grup/proyek. Daftar anggota menampilkan radio untuk memilih ketua, dan Admin dapat menandai mahasiswa untuk di-unassign sebelum menyimpan. Jika ketua di-unassign sementara anggota lain tersisa, Admin wajib memilih ketua pengganti. Mahasiswa pertama yang ditambahkan ke grup tanpa ketua otomatis menjadi ketua. Grup menggunakan project dan project_members, tanpa tabel groups terpisah. Pengaturan periode dan deadline digabung di `/admin/periods`. Route lama `/admin/groups` dan `/admin/form-stages` mengarahkan ke menu penggantinya. Pengambilan PDF pada detail proyek Admin tetap memakai API berizin dan access token di memori.
 
 ## Surat pernyataan
 

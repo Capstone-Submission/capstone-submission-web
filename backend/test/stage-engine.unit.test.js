@@ -156,7 +156,7 @@ test('a missing active questionnaire does not bypass the peer-review gate', asyn
       ) {
         return { rows: [], rowCount: 0 }
       }
-      if (sql === 'SELECT user_id FROM project_members WHERE project_id = $1') {
+      if (sql === 'SELECT user_id FROM project_members WHERE project_id = $1 AND removed_at IS NULL') {
         return { rows: [{ user_id: '1' }, { user_id: '2' }], rowCount: 2 }
       }
       throw new Error(`Unexpected query: ${sql}`)

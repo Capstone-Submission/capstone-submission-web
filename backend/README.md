@@ -155,6 +155,10 @@ Respons proyek berisi `id`, `title`, `overview`, `team_name`, `thumbnail_url`, `
 | POST                    | `/api/admin/users/:id/reset-password` | `{ "new_password": "..." }`                                                          |
 | PATCH                   | `/api/admin/projects/:id/advisor`     | `{ "advisor_id": "..." }`, harus staff aktif                                         |
 | GET                     | `/api/admin/projects`                 | Daftar seluruh proyek dengan filter `keyword`, `status`, `page`, `limit`             |
+| GET                     | `/api/admin/groups`                   | Daftar grup/proyek dengan filter periode, advisor, status, keyword, dan pagination    |
+| GET                     | `/api/admin/groups/candidates`        | `period_id`, `keyword`, `page`, `limit`; mahasiswa aktif yang belum masuk grup pada periode itu |
+| POST                    | `/api/admin/groups`                   | `title`, `team_name`, `period_id` wajib; advisor opsional; `student_ids` dan `leader_id` opsional untuk grup kosong |
+| POST                    | `/api/admin/groups/:projectId/members`| `student_ids`, `remove_student_ids`, dan `leader_id`; dapat menambah/meng-unassign anggota serta mengubah ketua |
 | PATCH                   | `/api/admin/projects/:id/status`      | Override status, dengan `status` dan `reason`                                        |
 | POST                    | `/api/admin/projects/:id/unpublish`   | Batalkan publikasi, dengan `reason`                                                  |
 | GET                     | `/api/admin/projects/:id/history`     | Riwayat administrasi status dan advisor                                              |
@@ -173,6 +177,8 @@ Respons proyek berisi `id`, `title`, `overview`, `team_name`, `thumbnail_url`, `
 | GET                     | `/api/admin/audit-logs`               | `page`, `limit`, `user_id`, `action` opsional                                        |
 
 Role yang diterima adalah `student`, `staff`, dan `super_admin`. Akun student membutuhkan `study_program_id`. Password minimal delapan karakter dan maksimal 72 byte UTF-8 karena batas bcrypt. PATCH membutuhkan setidaknya satu field. Field yang tidak dikenal ditolak. Semua mutasi Admin menulis audit dalam transaksi yang sama dengan perubahan data.
+
+Grup direpresentasikan oleh satu baris `projects`; anggotanya tersimpan di `project_members`, jadi tabel `groups` terpisah tidak digunakan. Admin dapat membuat grup tanpa anggota, lalu menugaskan mahasiswa dari halaman grup/proyek. Grup yang dibuat bersama anggota memerlukan satu ketua yang dipilih dari anggota tersebut. Jika grup belum memiliki ketua, mahasiswa pertama yang ditambahkan otomatis menjadi ketua. Saat assignment, Admin dapat mempertahankan atau mengubah ketua, termasuk memilih ketua tanpa menambah mahasiswa, serta meng-unassign anggota. Jika ketua di-unassign sementara anggota lain tersisa, Admin wajib memilih ketua pengganti. Penghapusan keanggotaan bersifat soft removal agar dokumen dan riwayat lama tetap tertaut; mahasiswa yang di-unassign dapat ditempatkan kembali. Penugasan hanya menerima mahasiswa aktif dengan program studi dan mencegah mahasiswa masuk ke lebih dari satu grup pada periode akademik yang sama.
 
 ## Panel Super Admin
 

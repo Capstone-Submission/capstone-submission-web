@@ -206,12 +206,87 @@
   cursor: pointer;
 }
 .admin-page input[type='checkbox'],
-.admin-dialog input[type='checkbox'] {
+.admin-page input[type='radio'],
+.admin-dialog input[type='checkbox'],
+.admin-dialog input[type='radio'] {
   flex: none;
   width: 17px;
   height: 17px;
   margin: 0;
   accent-color: var(--blue);
+}
+.admin-candidate-search {
+  display: grid;
+  gap: 8px;
+}
+.admin-candidate-search > div {
+  display: flex;
+  gap: 8px;
+}
+.admin-candidate-search input {
+  flex: 1;
+}
+.admin-group-student-list {
+  max-height: 260px;
+  overflow: auto;
+  margin: 12px 0;
+  padding: 4px 12px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.admin-group-student-list li + li {
+  border-top: 1px solid var(--line);
+}
+.admin-group-student-list .admin-checkbox > span {
+  display: grid;
+  gap: 2px;
+}
+.admin-group-current-members {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--wash);
+}
+.admin-group-current-members-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.admin-group-current-members h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.admin-group-current-members-heading > span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.admin-group-current-members ul {
+  display: grid;
+  gap: 6px;
+  max-height: 180px;
+  overflow: auto;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-group-current-members li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.admin-group-current-members .admin-group-member-status {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.admin-group-current-members li .admin-checkbox {
+  flex: 1;
 }
 .admin-notice {
   padding: 12px 16px;
@@ -494,6 +569,9 @@
   color: var(--blue);
   font-size: 13px;
   text-decoration: underline;
+}
+.admin-dialog .admin-link-button.admin-danger {
+  color: var(--red);
 }
 .admin-criteria-list {
   display: grid;
