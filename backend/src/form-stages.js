@@ -381,7 +381,7 @@ export function formStagesRouter(pool) {
     const [periodsRes, stagesRes, overridesRes, documentTypes] =
       await Promise.all([
         pool.query(
-          'SELECT id, academic_year FROM periods ORDER BY academic_year DESC, id DESC',
+          'SELECT id, academic_year, is_active FROM periods ORDER BY academic_year DESC, id DESC',
         ),
         pool.query(
           `SELECT ${stageColumns} FROM form_stages ORDER BY stage_no, id`,

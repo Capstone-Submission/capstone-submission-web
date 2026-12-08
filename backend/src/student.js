@@ -83,11 +83,13 @@ const changeRequestSchema = z.strictObject({
 
 async function resolveStudentProject(db, userId) {
   const { rows } = await db.query(
-    `SELECT pm.id AS member_id, pm.is_leader, p.id AS project_id
+    `SELECT pm.id AS member_id, pm.is_leader, p.id AS project_id,
+      pe.is_active AS period_is_active
     FROM project_members pm
     JOIN projects p ON p.id = pm.project_id
+    JOIN periods pe ON pe.id = p.period_id
     WHERE pm.user_id = $1 AND pm.removed_at IS NULL
-    ORDER BY p.created_at DESC, p.id DESC
+    ORDER BY pe.is_active DESC, p.created_at DESC, p.id DESC
     LIMIT 1`,
     [userId],
   )
@@ -96,6 +98,13 @@ async function resolveStudentProject(db, userId) {
       404,
       'PROJECT_NOT_FOUND',
       'You are not assigned to any capstone project.',
+    )
+  }
+  if (!rows[0].period_is_active) {
+    throw new HttpError(
+      403,
+      'ACTIVE_PERIOD_REQUIRED',
+      'Your capstone project is outside the active academic period, or no active period has been selected.',
     )
   }
   return {

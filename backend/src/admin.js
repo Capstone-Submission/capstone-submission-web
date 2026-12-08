@@ -49,6 +49,35 @@ export function adminRouter({ pool, config, campusFetch }) {
   router.use(adminPeerReviewRouter(pool))
   router.use(adminProjectsRouter(pool))
 
+  router.post('/periods/:id/activate', async (request, response) => {
+    const id = parse(idSchema, request.params.id)
+    const period = await transaction(pool, async (client) => {
+      await client.query('LOCK TABLE periods IN EXCLUSIVE MODE')
+      const before = requireRow(
+        await client.query(
+          'SELECT id, academic_year, is_active FROM periods WHERE id = $1',
+          [id],
+        ),
+      )
+      await client.query('UPDATE periods SET is_active = FALSE WHERE is_active')
+      const { rows } = await client.query(
+        `UPDATE periods SET is_active = TRUE
+        WHERE id = $1
+        RETURNING id, academic_year, is_active`,
+        [id],
+      )
+      await audit(
+        client,
+        request.user.id,
+        'periods.activated',
+        `periods/${id}`,
+        { before, after: rows[0] },
+      )
+      return rows[0]
+    })
+    response.json({ data: period })
+  })
+
   router.patch('/projects/:id/advisor', async (request, response) => {
     const id = parse(idSchema, request.params.id)
     const { advisor_id } = parse(

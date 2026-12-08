@@ -1064,6 +1064,18 @@ export default function PeriodsPage() {
     result.reload()
   }
 
+  async function activate(period) {
+    setMessage('')
+    try {
+      await adminRequest(`/admin/periods/${period.id}/activate`, {
+        method: 'POST',
+      })
+      saved(`${period.academic_year} is now the active period.`)
+    } catch (failure) {
+      setMessage(failure.message)
+    }
+  }
+
   return (
     <section aria-labelledby="periods-title">
       <div className="admin-section-heading">
@@ -1121,6 +1133,11 @@ export default function PeriodsPage() {
                         </td>
                         <td rowSpan={stages.length}>
                           <strong>{period.academic_year}</strong>
+                          {period.is_active && (
+                            <span className="admin-cell-secondary">
+                              Active period
+                            </span>
+                          )}
                           <span className="admin-cell-secondary">
                             {period.stages?.length || 0}{' '}
                             {period.stages?.length === 1 ? 'Form' : 'Forms'}
@@ -1176,6 +1193,15 @@ export default function PeriodsPage() {
                     {index === 0 && (
                       <td rowSpan={stages.length}>
                         <div className="admin-row-actions">
+                          {!period.is_active && (
+                            <button
+                              type="button"
+                              className="admin-primary"
+                              onClick={() => activate(period)}
+                            >
+                              Set active
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="admin-primary"

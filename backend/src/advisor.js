@@ -138,6 +138,7 @@ export function advisorRouter({ pool, config }) {
     const { rows, total } = await listProjectGroups(pool, {
       advisorId: advisorFilter,
       periodId: input.period_id,
+      activePeriodOnly: request.user.role !== 'super_admin',
       status: input.status,
       keyword: input.keyword,
       page: input.page,

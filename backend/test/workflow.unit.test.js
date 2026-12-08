@@ -22,8 +22,8 @@ function createWorkflowMockPool() {
       { id: '8', student_staff_id: 'STU-P2-2', name: 'Period 2 Member', role: 'student', study_program_id: '1', email: 'stup22@example.invalid', is_active: true },
     ],
     periods: [
-      { id: '1', academic_year: '2025/2026' },
-      { id: '2', academic_year: '2026/2027' },
+      { id: '1', academic_year: '2025/2026', is_active: true },
+      { id: '2', academic_year: '2026/2027', is_active: true },
     ],
     studyPrograms: [{ id: '1', name: 'Informatika' }],
     categories: [{ id: '1', name: 'AI' }],
@@ -420,7 +420,7 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: [{ user_id: row.user_id, is_leader: row.is_leader }], rowCount: 1 })
     }
 
-    if (q.startsWith('SELECT id, academic_year FROM periods ORDER BY')) {
+    if (q.startsWith('SELECT id, academic_year, is_active FROM periods ORDER BY')) {
       return Promise.resolve({ rows: [...state.periods].reverse(), rowCount: state.periods.length })
     }
 
@@ -599,13 +599,23 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: [{ ...stage }], rowCount: 1 })
     }
 
-    if (q.includes('FROM project_members pm JOIN projects p ON p.id = pm.project_id WHERE pm.user_id = $1')) {
+    if (q.includes('FROM project_members pm JOIN projects p ON p.id = pm.project_id') && q.includes('WHERE pm.user_id = $1')) {
       const pm = state.projectMembers.find(
         (m) => m.user_id === String(params[0]) && m.removed_at == null,
       )
       if (!pm) return Promise.resolve({ rows: [], rowCount: 0 })
       return Promise.resolve({
-        rows: [{ member_id: pm.id, is_leader: pm.is_leader, project_id: pm.project_id }],
+        rows: [{
+          member_id: pm.id,
+          is_leader: pm.is_leader,
+          project_id: pm.project_id,
+          period_is_active: state.periods.find(
+            (period) =>
+              period.id ===
+              state.projects.find((project) => project.id === pm.project_id)
+                ?.period_id,
+          )?.is_active,
+        }],
         rowCount: 1,
       })
     }

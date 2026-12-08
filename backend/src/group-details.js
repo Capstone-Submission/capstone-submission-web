@@ -216,6 +216,7 @@ export async function listProjectGroups(
     keyword = '',
     page = 1,
     limit = 20,
+    activePeriodOnly = false,
     now = new Date(),
   } = {},
 ) {
@@ -228,6 +229,11 @@ export async function listProjectGroups(
 
   if (advisorId) conditions.push(`p.advisor_id = ${add(advisorId)}`)
   if (periodId) conditions.push(`p.period_id = ${add(periodId)}`)
+  if (activePeriodOnly) {
+    conditions.push(
+      'EXISTS (SELECT 1 FROM periods active_period WHERE active_period.id = p.period_id AND active_period.is_active)',
+    )
+  }
   if (status) conditions.push(`p.status = ${add(status)}`)
   if (keyword.trim()) {
     const pattern = add(`%${keyword.trim().replace(/[\\%_]/g, '\\$&')}%`)
