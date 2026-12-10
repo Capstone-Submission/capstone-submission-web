@@ -44,7 +44,7 @@ function safeUnlink(filePath) {
   return fsp.unlink(filePath).catch(() => {})
 }
 
-async function inspectPdfFile(filePath) {
+export async function inspectPdfFile(filePath) {
   const handle = await fsp.open(filePath, 'r')
   try {
     const stat = await handle.stat()
@@ -71,8 +71,9 @@ async function inspectPdfFile(filePath) {
   return { valid: true, size, sha256 }
 }
 
-export function createPdfUploadMiddleware(uploadDir) {
-  const resolvedDir = resolveUploadDir(uploadDir)
+export function createPdfUploadMiddleware(uploadDir, subdir = '') {
+  const baseDir = resolveUploadDir(uploadDir)
+  const resolvedDir = subdir ? path.join(baseDir, subdir) : baseDir
   fs.mkdirSync(resolvedDir, { recursive: true })
   const storage = multer.diskStorage({
     destination(request, file, callback) {

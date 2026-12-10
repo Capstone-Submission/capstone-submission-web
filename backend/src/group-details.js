@@ -1,6 +1,8 @@
 import { HttpError } from './errors.js'
 import { computeStageStates, loadStageStates } from './stage-engine.js'
 import { documentChecklist, uploadLimits } from './document-checklist.js'
+import { loadProjectReshuffleState } from './reshuffle.js'
+import { loadStatementLetter } from './statement-letter.js'
 
 const projectSummarySql = `
   SELECT p.id, p.title, p.overview, p.team_name, p.status, p.is_published,
@@ -197,6 +199,11 @@ export async function loadProjectWorkflowDetail(
     }
   })
 
+  const [leaderReshuffle, statementLetter] = await Promise.all([
+    loadProjectReshuffleState(db, projectId, states),
+    loadStatementLetter(db, projectId),
+  ])
+
   return {
     project,
     stages,
@@ -204,6 +211,8 @@ export async function loadProjectWorkflowDetail(
     history: historyResult.rows,
     comments,
     change_requests: changeRequestsResult.rows,
+    leader_reshuffle: leaderReshuffle,
+    statement_letter: statementLetter,
   }
 }
 

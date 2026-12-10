@@ -6,7 +6,7 @@ import { Feedback } from './components.jsx'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
-export default function PdfViewer({ document: file, onClose }) {
+export default function PdfViewer({ document: file, filePath, onClose }) {
   const dialog = useRef(null)
   const canvas = useRef(null)
   const container = useRef(null)
@@ -37,7 +37,7 @@ export default function PdfViewer({ document: file, onClose }) {
   useEffect(() => {
     const controller = new AbortController()
     let task, url
-    apiBlob(`/documents/${file.id}/file`, { signal: controller.signal })
+    apiBlob(filePath || `/documents/${file.id}/file`, { signal: controller.signal })
       .then(async (blob) => {
         const data = new Uint8Array(await blob.arrayBuffer())
         if (controller.signal.aborted) return
@@ -60,7 +60,7 @@ export default function PdfViewer({ document: file, onClose }) {
       void task?.destroy()
       if (url) URL.revokeObjectURL(url)
     }
-  }, [file.id, attempt])
+  }, [file.id, filePath, attempt])
 
   useEffect(() => {
     if (!loaded) return

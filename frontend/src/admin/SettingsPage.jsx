@@ -158,6 +158,106 @@ function MaxPdfsModal({ currentMax, onClose, onSaved }) {
   )
 }
 
+function ReshufflePolicyModal({ settings, onClose, onSaved }) {
+  const [maxRequests, setMaxRequests] = useState(
+    String(settings.reshuffle_max_requests ?? 1),
+  )
+  const [maxStageNo, setMaxStageNo] = useState(
+    String(settings.reshuffle_max_stage_no ?? 2),
+  )
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+
+  async function submit(event) {
+    event.preventDefault()
+    const parsedMax = Number(maxRequests)
+    const parsedStage = Number(maxStageNo)
+    if (!Number.isInteger(parsedMax) || parsedMax < 0 || parsedMax > 100) {
+      setError(
+        new Error('Enter a whole number between 0 and 100 reshuffle requests.'),
+      )
+      return
+    }
+    if (!Number.isInteger(parsedStage) || parsedStage < 1 || parsedStage > 20) {
+      setError(
+        new Error('Enter a form number between 1 and 20.'),
+      )
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await adminRequest('/admin/settings', {
+        method: 'PATCH',
+        body: {
+          reshuffle_max_requests: parsedMax,
+          reshuffle_max_stage_no: parsedStage,
+        },
+      })
+      onSaved(result.data, 'Leader reshuffle policy updated.')
+    } catch (failure) {
+      setError(failure)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title="Edit leader reshuffle rules" busy={busy} onClose={onClose}>
+      <form className="admin-form" onSubmit={submit}>
+        <Notice error={error} />
+        <div>
+          <label htmlFor="modal-reshuffle-max">
+            Max approved reshuffles per group
+          </label>
+          <div className="admin-unit-input">
+            <input
+              id="modal-reshuffle-max"
+              type="number"
+              min={0}
+              max={100}
+              required
+              value={maxRequests}
+              onChange={(event) => {
+                setError(null)
+                setMaxRequests(event.target.value)
+              }}
+            />
+            <span>times</span>
+          </div>
+          <p className="admin-help">
+            Default is 1. Set to 0 to disable student leader reshuffle requests.
+          </p>
+        </div>
+        <div>
+          <label htmlFor="modal-reshuffle-stage">
+            Last form allowing reshuffle requests
+          </label>
+          <div className="admin-unit-input">
+            <input
+              id="modal-reshuffle-stage"
+              type="number"
+              min={1}
+              max={20}
+              required
+              value={maxStageNo}
+              onChange={(event) => {
+                setError(null)
+                setMaxStageNo(event.target.value)
+              }}
+            />
+            <span>Form</span>
+          </div>
+          <p className="admin-help">
+            Default is Form 2 (groups on Form 3 or later cannot request a reshuffle).
+          </p>
+        </div>
+        <FormActions busy={busy} onCancel={onClose} />
+      </form>
+    </Modal>
+  )
+}
+
 function slugifyDocKey(label) {
   return String(label || '')
     .toLowerCase()
@@ -518,6 +618,7 @@ function SettingsView({ initial }) {
   const [settings, setSettings] = useState(initial)
   const [editingTotal, setEditingTotal] = useState(false)
   const [editingMaxPdfs, setEditingMaxPdfs] = useState(false)
+  const [editingReshuffle, setEditingReshuffle] = useState(false)
   const [creatingDoc, setCreatingDoc] = useState(false)
   const [editingDoc, setEditingDoc] = useState(null)
   const [removingDoc, setRemovingDoc] = useState(null)
@@ -529,6 +630,7 @@ function SettingsView({ initial }) {
     setSettings(updatedSettings)
     setEditingTotal(false)
     setEditingMaxPdfs(false)
+    setEditingReshuffle(false)
     setCreatingDoc(false)
     setEditingDoc(null)
     setRemovingDoc(null)
@@ -577,6 +679,31 @@ function SettingsView({ initial }) {
             onClick={() => {
               setMessage('')
               setEditingMaxPdfs(true)
+            }}
+          >
+            Edit
+          </button>
+        </div>
+      </div>
+
+      <div className="admin-total-limit">
+        <div>
+          <strong>Group leader reshuffle rules</strong>
+          <p className="admin-help">
+            Max {settings.reshuffle_max_requests ?? 1} approved reshuffle(s) per
+            group · Allowed up to Form {settings.reshuffle_max_stage_no ?? 2}.
+          </p>
+        </div>
+        <div className="admin-total-actions">
+          <strong className="admin-total-value">
+            {settings.reshuffle_max_requests ?? 1}x · Form{' '}
+            {settings.reshuffle_max_stage_no ?? 2}
+          </strong>
+          <button
+            type="button"
+            onClick={() => {
+              setMessage('')
+              setEditingReshuffle(true)
             }}
           >
             Edit
@@ -680,6 +807,14 @@ function SettingsView({ initial }) {
         <MaxPdfsModal
           currentMax={settings.max_pdfs_per_form ?? 3}
           onClose={() => setEditingMaxPdfs(false)}
+          onSaved={handleSaved}
+        />
+      )}
+
+      {editingReshuffle && (
+        <ReshufflePolicyModal
+          settings={settings}
+          onClose={() => setEditingReshuffle(false)}
           onSaved={handleSaved}
         />
       )}

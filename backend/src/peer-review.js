@@ -2,6 +2,13 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { audit, transaction } from './db.js'
 import { HttpError } from './errors.js'
+import { requireAuth } from './auth.js'
+import { loadProjectAccess } from './permissions.js'
+import {
+  discardAttachment,
+  prepareAttachment,
+  sendProtectedAttachment,
+} from './comment-attachments.js'
 import { idSchema, parse, requireRow } from './validation.js'
 
 const criterionBaseSchema = z
@@ -101,14 +108,48 @@ const updateQuestionnaireSchema = z
     'Provide at least one field to update.',
   )
 
+const jsonRecord = (valueSchema) =>
+  z.preprocess((value) => {
+    if (typeof value === 'string') {
+      try {
+        return JSON.parse(value)
+      } catch {
+        return value
+      }
+    }
+    return value
+  }, z.record(z.string().min(1), valueSchema))
+
 const submitPeerReviewSchema = z.strictObject({
   questionnaire_id: idSchema.optional(),
   stage_no: z.coerce.number().int().min(1).max(20),
   reviewed_user_id: idSchema,
-  scores: z.record(z.string().min(1), z.number().int()).optional().default({}),
-  answers: z.record(z.string().min(1), z.string()).optional().default({}),
+  scores: jsonRecord(z.number().int()).optional().default({}),
+  answers: jsonRecord(z.string()).optional().default({}),
   comments: z.string().trim().max(2000).optional().default(''),
 })
+
+function formatPeerReviewResponseRow(row) {
+  const {
+    attachment_path: attachmentPath,
+    attachment_original_name: attachmentName,
+    attachment_mime_type: attachmentMime,
+    attachment_size_bytes: attachmentSize,
+    ...safeRow
+  } = row
+  return {
+    ...safeRow,
+    scores: safeRow.scores || {},
+    answers: safeRow.answers || {},
+    attachment: attachmentPath
+      ? {
+          original_name: attachmentName,
+          mime_type: attachmentMime,
+          size_bytes: attachmentSize == null ? null : Number(attachmentSize),
+        }
+      : null,
+  }
+}
 
 function normalizeCriteriaList(criteria) {
   return (criteria || []).map((item) => ({
@@ -265,7 +306,9 @@ export async function loadStudentPeerReviewState(
   }
 
   const responsesRes = await db.query(
-    `SELECT id, stage_no, reviewed_user_id, scores, answers, comments, created_at, updated_at
+    `SELECT id, stage_no, reviewed_user_id, scores, answers, comments,
+      attachment_path, attachment_original_name, attachment_mime_type,
+      attachment_size_bytes, created_at, updated_at
     FROM peer_review_responses
     WHERE questionnaire_id = $1 AND project_id = $2 AND reviewer_id = $3
       AND stage_no = $4 AND updated_at >= $5
@@ -295,11 +338,7 @@ export async function loadStudentPeerReviewState(
       submitted_at: submission?.submitted_at || null,
       available: Boolean(submission?.submitted_at),
     },
-    my_responses: responsesRes.rows.map((row) => ({
-      ...row,
-      scores: row.scores || {},
-      answers: row.answers || {},
-    })),
+    my_responses: responsesRes.rows.map(formatPeerReviewResponseRow),
     completion: {
       ...gateState,
       my_complete: myComplete,
@@ -312,225 +351,244 @@ export async function loadStudentPeerReviewState(
 
 export async function submitStudentPeerReview(
   pool,
-  { projectId, studentId, body },
+  { projectId, studentId, body, file = null, uploadDir = null },
 ) {
-  const input = parse(submitPeerReviewSchema, body)
-  if (String(input.reviewed_user_id) === String(studentId)) {
-    throw new HttpError(
-      400,
-      'INVALID_REVIEW_TARGET',
-      'You cannot submit a peer review for yourself.',
-    )
-  }
-
-  return transaction(pool, async (client) => {
-    const stageSubmission = await client.query(
-      `SELECT ss.submitted_at
-      FROM stage_submissions ss
-      JOIN form_stages fs ON fs.id = ss.stage_id
-      WHERE ss.project_id = $1 AND fs.stage_no = $2`,
-      [projectId, input.stage_no],
-    )
-    if (!stageSubmission.rows[0]?.submitted_at) {
-      throw new HttpError(
-        409,
-        'FORM_NOT_SUBMITTED',
-        `Form ${input.stage_no} must be submitted before its peer review.`,
-      )
-    }
-
-    const questionnaire = input.questionnaire_id
-      ? (
-          await client.query(
-            'SELECT * FROM peer_review_questionnaires WHERE id = $1 AND is_active = TRUE',
-            [input.questionnaire_id],
-          )
-        ).rows[0]
-      : await getActiveQuestionnaire(client)
-
-    if (!questionnaire) {
-      throw new HttpError(
-        404,
-        'QUESTIONNAIRE_NOT_FOUND',
-        'No active peer-review questionnaire was found.',
-      )
-    }
-
-    const memberRes = await client.query(
-      'SELECT 1 FROM project_members WHERE project_id = $1 AND user_id = $2 AND removed_at IS NULL',
-      [projectId, input.reviewed_user_id],
-    )
-    if (!memberRes.rowCount) {
+  let attachment = null
+  try {
+    const input = parse(submitPeerReviewSchema, body)
+    if (String(input.reviewed_user_id) === String(studentId)) {
       throw new HttpError(
         400,
         'INVALID_REVIEW_TARGET',
-        'The reviewed user is not a member of your group.',
+        'You cannot submit a peer review for yourself.',
       )
     }
 
-    const existingResponse = await client.query(
-      `SELECT id FROM peer_review_responses
-      WHERE questionnaire_id = $1 AND project_id = $2 AND stage_no = $3
-        AND reviewer_id = $4 AND reviewed_user_id = $5 AND updated_at >= $6
-      LIMIT 1`,
-      [
-        questionnaire.id,
-        projectId,
-        input.stage_no,
-        studentId,
-        input.reviewed_user_id,
-        questionnaire.updated_at,
-      ],
-    )
-    if (existingResponse.rowCount) {
-      throw new HttpError(
-        409,
-        'PEER_REVIEW_ALREADY_SUBMITTED',
-        'This peer review has already been submitted and cannot be changed.',
-      )
-    }
+    attachment = await prepareAttachment(file, uploadDir)
 
-    const criteria = normalizeCriteriaList(questionnaire.criteria)
-    const cleanScores = {}
-    const cleanAnswers = {}
-    for (const criterion of criteria) {
-      if (criterion.type === 'essay') {
-        const rawText = input.answers?.[criterion.key]
-        const text = typeof rawText === 'string' ? rawText.trim() : ''
-        const required = criterion.required !== false
-        const maxLength = Number(criterion.max_length ?? 2000)
-        if (required && !text) {
-          throw new HttpError(
-            400,
-            'VALIDATION_ERROR',
-            `Response for essay question "${criterion.label}" is required.`,
-          )
-        }
-        if (text.length > maxLength) {
-          throw new HttpError(
-            400,
-            'VALIDATION_ERROR',
-            `Response for "${criterion.label}" must be at most ${maxLength} characters.`,
-          )
-        }
-        if (text) cleanAnswers[criterion.key] = text
-        continue
+    return await transaction(pool, async (client) => {
+      const stageSubmission = await client.query(
+        `SELECT ss.submitted_at
+        FROM stage_submissions ss
+        JOIN form_stages fs ON fs.id = ss.stage_id
+        WHERE ss.project_id = $1 AND fs.stage_no = $2`,
+        [projectId, input.stage_no],
+      )
+      if (!stageSubmission.rows[0]?.submitted_at) {
+        throw new HttpError(
+          409,
+          'FORM_NOT_SUBMITTED',
+          `Form ${input.stage_no} must be submitted before its peer review.`,
+        )
       }
 
-      if (criterion.type === 'yes_no') {
-        const answer = input.answers?.[criterion.key]
-        const explanationKey = `${criterion.key}_reason`
+      const questionnaire = input.questionnaire_id
+        ? (
+            await client.query(
+              'SELECT * FROM peer_review_questionnaires WHERE id = $1 AND is_active = TRUE',
+              [input.questionnaire_id],
+            )
+          ).rows[0]
+        : await getActiveQuestionnaire(client)
+
+      if (!questionnaire) {
+        throw new HttpError(
+          404,
+          'QUESTIONNAIRE_NOT_FOUND',
+          'No active peer-review questionnaire was found.',
+        )
+      }
+
+      const memberRes = await client.query(
+        'SELECT 1 FROM project_members WHERE project_id = $1 AND user_id = $2 AND removed_at IS NULL',
+        [projectId, input.reviewed_user_id],
+      )
+      if (!memberRes.rowCount) {
+        throw new HttpError(
+          400,
+          'INVALID_REVIEW_TARGET',
+          'The reviewed user is not a member of your group.',
+        )
+      }
+
+      const existingResponse = await client.query(
+        `SELECT id FROM peer_review_responses
+        WHERE questionnaire_id = $1 AND project_id = $2 AND stage_no = $3
+          AND reviewer_id = $4 AND reviewed_user_id = $5 AND updated_at >= $6
+        LIMIT 1`,
+        [
+          questionnaire.id,
+          projectId,
+          input.stage_no,
+          studentId,
+          input.reviewed_user_id,
+          questionnaire.updated_at,
+        ],
+      )
+      if (existingResponse.rowCount) {
+        throw new HttpError(
+          409,
+          'PEER_REVIEW_ALREADY_SUBMITTED',
+          'This peer review has already been submitted and cannot be changed.',
+        )
+      }
+
+      const criteria = normalizeCriteriaList(questionnaire.criteria)
+      const cleanScores = {}
+      const cleanAnswers = {}
+      for (const criterion of criteria) {
+        if (criterion.type === 'essay') {
+          const rawText = input.answers?.[criterion.key]
+          const text = typeof rawText === 'string' ? rawText.trim() : ''
+          const required = criterion.required !== false
+          const maxLength = Number(criterion.max_length ?? 2000)
+          if (required && !text) {
+            throw new HttpError(
+              400,
+              'VALIDATION_ERROR',
+              `Response for essay question "${criterion.label}" is required.`,
+            )
+          }
+          if (text.length > maxLength) {
+            throw new HttpError(
+              400,
+              'VALIDATION_ERROR',
+              `Response for "${criterion.label}" must be at most ${maxLength} characters.`,
+            )
+          }
+          if (text) cleanAnswers[criterion.key] = text
+          continue
+        }
+
+        if (criterion.type === 'yes_no') {
+          const answer = input.answers?.[criterion.key]
+          const explanationKey = `${criterion.key}_reason`
+          if (
+            criterion.required !== false &&
+            answer !== 'yes' &&
+            answer !== 'no'
+          ) {
+            throw new HttpError(
+              400,
+              'VALIDATION_ERROR',
+              `Answer for "${criterion.label}" must be Yes or No.`,
+            )
+          }
+          if (answer !== undefined && answer !== 'yes' && answer !== 'no') {
+            throw new HttpError(
+              400,
+              'VALIDATION_ERROR',
+              `Answer for "${criterion.label}" must be Yes or No.`,
+            )
+          }
+          if (answer !== undefined) cleanAnswers[criterion.key] = answer
+          if (answer === 'no') {
+            const explanation = input.answers?.[explanationKey]?.trim() || ''
+            if (explanation.length < 100) {
+              throw new HttpError(
+                400,
+                'VALIDATION_ERROR',
+                `Explanation for "${criterion.label}" must be at least 100 characters when answering No.`,
+              )
+            }
+            if (explanation.length > 2000) {
+              throw new HttpError(
+                400,
+                'VALIDATION_ERROR',
+                `Explanation for "${criterion.label}" must be at most 2000 characters.`,
+              )
+            }
+            cleanAnswers[explanationKey] = explanation
+          }
+          continue
+        }
+
+        const minScore = Number(criterion.min_score ?? 1)
+        const maxScore = Number(criterion.max_score ?? 5)
+        const score = input.scores?.[criterion.key]
+        if (score === undefined && criterion.required === false) continue
         if (
-          criterion.required !== false &&
-          answer !== 'yes' &&
-          answer !== 'no'
+          typeof score !== 'number' ||
+          !Number.isInteger(score) ||
+          score < minScore ||
+          score > maxScore
         ) {
           throw new HttpError(
             400,
             'VALIDATION_ERROR',
-            `Answer for "${criterion.label}" must be Yes or No.`,
+            `Score for "${criterion.label}" must be an integer between ${minScore} and ${maxScore}.`,
           )
         }
-        if (answer !== undefined && answer !== 'yes' && answer !== 'no') {
-          throw new HttpError(
-            400,
-            'VALIDATION_ERROR',
-            `Answer for "${criterion.label}" must be Yes or No.`,
-          )
-        }
-        if (answer !== undefined) cleanAnswers[criterion.key] = answer
-        if (answer === 'no') {
-          const explanation = input.answers?.[explanationKey]?.trim() || ''
-          if (explanation.length < 100) {
-            throw new HttpError(
-              400,
-              'VALIDATION_ERROR',
-              `Explanation for "${criterion.label}" must be at least 100 characters when answering No.`,
-            )
-          }
-          if (explanation.length > 2000) {
-            throw new HttpError(
-              400,
-              'VALIDATION_ERROR',
-              `Explanation for "${criterion.label}" must be at most 2000 characters.`,
-            )
-          }
-          cleanAnswers[explanationKey] = explanation
-        }
-        continue
+        cleanScores[criterion.key] = score
       }
 
-      const minScore = Number(criterion.min_score ?? 1)
-      const maxScore = Number(criterion.max_score ?? 5)
-      const score = input.scores?.[criterion.key]
-      if (score === undefined && criterion.required === false) continue
-      if (
-        typeof score !== 'number' ||
-        !Number.isInteger(score) ||
-        score < minScore ||
-        score > maxScore
-      ) {
+      const { rows } = await client.query(
+        `INSERT INTO peer_review_responses (
+          questionnaire_id, project_id, stage_no, reviewer_id, reviewed_user_id,
+          scores, answers, comments,
+          attachment_path, attachment_original_name, attachment_mime_type,
+          attachment_size_bytes, attachment_sha256
+        ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $10, $11, $12, $13)
+        ON CONFLICT (questionnaire_id, project_id, stage_no, reviewer_id, reviewed_user_id)
+        DO UPDATE SET
+          scores = EXCLUDED.scores,
+          answers = EXCLUDED.answers,
+          comments = EXCLUDED.comments,
+          attachment_path = EXCLUDED.attachment_path,
+          attachment_original_name = EXCLUDED.attachment_original_name,
+          attachment_mime_type = EXCLUDED.attachment_mime_type,
+          attachment_size_bytes = EXCLUDED.attachment_size_bytes,
+          attachment_sha256 = EXCLUDED.attachment_sha256,
+          updated_at = NOW()
+        WHERE peer_review_responses.updated_at < $14
+        RETURNING id, questionnaire_id, project_id, stage_no, reviewer_id,
+          reviewed_user_id, scores, answers, comments,
+          attachment_path, attachment_original_name, attachment_mime_type,
+          attachment_size_bytes, created_at, updated_at`,
+        [
+          questionnaire.id,
+          projectId,
+          input.stage_no,
+          studentId,
+          input.reviewed_user_id,
+          JSON.stringify(cleanScores),
+          JSON.stringify(cleanAnswers),
+          input.comments,
+          attachment?.attachment_path || null,
+          attachment?.attachment_original_name || null,
+          attachment?.attachment_mime_type || null,
+          attachment?.attachment_size_bytes || null,
+          attachment?.attachment_sha256 || null,
+          questionnaire.updated_at,
+        ],
+      )
+      if (!rows[0]) {
         throw new HttpError(
-          400,
-          'VALIDATION_ERROR',
-          `Score for "${criterion.label}" must be an integer between ${minScore} and ${maxScore}.`,
+          409,
+          'PEER_REVIEW_ALREADY_SUBMITTED',
+          'This peer review has already been submitted and cannot be changed.',
         )
       }
-      cleanScores[criterion.key] = score
-    }
 
-    const { rows } = await client.query(
-      `INSERT INTO peer_review_responses (
-        questionnaire_id, project_id, stage_no, reviewer_id, reviewed_user_id,
-        scores, answers, comments
-      ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8)
-      ON CONFLICT (questionnaire_id, project_id, stage_no, reviewer_id, reviewed_user_id)
-      DO UPDATE SET
-        scores = EXCLUDED.scores,
-        answers = EXCLUDED.answers,
-        comments = EXCLUDED.comments,
-        updated_at = NOW()
-      WHERE peer_review_responses.updated_at < $9
-      RETURNING id, questionnaire_id, project_id, stage_no, reviewer_id,
-        reviewed_user_id, scores, answers, comments, created_at, updated_at`,
-      [
-        questionnaire.id,
-        projectId,
-        input.stage_no,
+      await audit(
+        client,
         studentId,
-        input.reviewed_user_id,
-        JSON.stringify(cleanScores),
-        JSON.stringify(cleanAnswers),
-        input.comments,
-        questionnaire.updated_at,
-      ],
-    )
-    if (!rows[0]) {
-      throw new HttpError(
-        409,
-        'PEER_REVIEW_ALREADY_SUBMITTED',
-        'This peer review has already been submitted and cannot be changed.',
+        'peer_review.submitted',
+        `projects/${projectId}`,
+        {
+          questionnaire_id: questionnaire.id,
+          stage_no: input.stage_no,
+          reviewed_user_id: input.reviewed_user_id,
+          has_attachment: Boolean(attachment),
+        },
       )
-    }
 
-    await audit(
-      client,
-      studentId,
-      'peer_review.submitted',
-      `projects/${projectId}`,
-      {
-        questionnaire_id: questionnaire.id,
-        stage_no: input.stage_no,
-        reviewed_user_id: input.reviewed_user_id,
-      },
-    )
-
-    return {
-      ...rows[0],
-      scores: rows[0].scores || {},
-      answers: rows[0].answers || {},
-    }
-  })
+      return formatPeerReviewResponseRow(rows[0])
+    })
+  } catch (error) {
+    await discardAttachment(file)
+    throw error
+  }
 }
 
 export async function loadGroupPeerReviewSummary(
@@ -558,7 +616,9 @@ export async function loadGroupPeerReviewSummary(
   const responsesRes = await db.query(
     `SELECT pr.id, pr.stage_no, pr.reviewer_id, r1.name AS reviewer_name,
       pr.reviewed_user_id, r2.name AS reviewed_user_name,
-      pr.scores, pr.answers, pr.comments, pr.created_at, pr.updated_at
+      pr.scores, pr.answers, pr.comments,
+      pr.attachment_path, pr.attachment_original_name, pr.attachment_mime_type,
+      pr.attachment_size_bytes, pr.created_at, pr.updated_at
     FROM peer_review_responses pr
     JOIN users r1 ON r1.id = pr.reviewer_id
     JOIN users r2 ON r2.id = pr.reviewed_user_id
@@ -625,14 +685,74 @@ export async function loadGroupPeerReviewSummary(
     summary,
     ...(includeRawResponses
       ? {
-          responses: responsesRes.rows.map((row) => ({
-            ...row,
-            scores: row.scores || {},
-            answers: row.answers || {},
-          })),
+          responses: responsesRes.rows.map(formatPeerReviewResponseRow),
         }
       : {}),
   }
+}
+
+export function peerReviewAttachmentsDeliveryRouter({ pool, config }) {
+  const router = Router()
+  router.use(requireAuth(pool, config.jwtSecret))
+
+  router.get('/:id/file', async (request, response) => {
+    const id = parse(idSchema, request.params.id)
+    const { rows } = await pool.query(
+      `SELECT id, project_id, reviewer_id, attachment_path,
+        attachment_original_name, attachment_mime_type
+      FROM peer_review_responses
+      WHERE id = $1 AND attachment_path IS NOT NULL`,
+      [id],
+    )
+    const item = rows[0]
+    if (!item) {
+      throw new HttpError(
+        404,
+        'NOT_FOUND',
+        'The peer review attachment was not found.',
+      )
+    }
+
+    const { membership, capabilities } = await loadProjectAccess(
+      pool,
+      request.user,
+      item.project_id,
+    )
+    const isReviewer = String(item.reviewer_id) === String(request.user.id)
+    if (!capabilities.review && !isReviewer) {
+      if (request.user.role === 'student' && !membership) {
+        throw new HttpError(
+          404,
+          'NOT_FOUND',
+          'The peer review attachment was not found.',
+        )
+      }
+      throw new HttpError(
+        403,
+        'FORBIDDEN',
+        'You are not allowed to download this peer review attachment.',
+      )
+    }
+
+    await audit(
+      pool,
+      request.user.id,
+      'peer_review.attachment_downloaded',
+      `peer_review_responses/${item.id}`,
+      { project_id: String(item.project_id) },
+    )
+
+    await sendProtectedAttachment({
+      response,
+      uploadDir: config.uploadDir,
+      relativePath: item.attachment_path,
+      originalName: item.attachment_original_name,
+      mimeType: item.attachment_mime_type,
+      fallbackName: `peer-review-${item.id}`,
+    })
+  })
+
+  return router
 }
 
 export function adminPeerReviewRouter(pool) {

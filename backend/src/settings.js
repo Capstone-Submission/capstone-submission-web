@@ -66,6 +66,8 @@ const settingsPatch = z
   .strictObject({
     total_project_mb: z.number().int().positive().max(10240).optional(),
     max_pdfs_per_form: z.number().int().min(1).max(20).optional(),
+    reshuffle_max_requests: z.number().int().min(0).max(100).optional(),
+    reshuffle_max_stage_no: z.number().int().min(1).max(20).optional(),
     document_limits: z
       .record(docKeySchema, fileLimit)
       .refine(
@@ -82,6 +84,8 @@ const settingsPatch = z
 function normalizeSettings(value) {
   return {
     max_pdfs_per_form: 3,
+    reshuffle_max_requests: 1,
+    reshuffle_max_stage_no: 2,
     ...value,
   }
 }

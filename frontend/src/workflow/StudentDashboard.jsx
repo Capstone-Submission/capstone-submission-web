@@ -2,6 +2,7 @@ import { Link, useOutletContext } from 'react-router-dom'
 import { Deadline, ProjectTeam, Status } from './components.jsx'
 import { lockedMessage, stageDescriptions, stageTitles } from './labels.js'
 import StudentChanges from './StudentChanges.jsx'
+import StudentReshuffle from './StudentReshuffle.jsx'
 
 export default function StudentDashboard() {
   const { project, workflow, reload } = useOutletContext()
@@ -142,14 +143,26 @@ export default function StudentDashboard() {
         </section>
         <aside>
           <ProjectTeam project={project} />
-          <section className="wf-panel">
-            <h2>Before submitting</h2>
+          <section className="wf-panel" aria-labelledby="statement-card-heading">
+            <div className="wf-title-row">
+              <h2 id="statement-card-heading">Statement letter</h2>
+              {workflow.statement_letter && (
+                <Status value={workflow.statement_letter.status} />
+              )}
+            </div>
             <p>
-              Group leaders edit and submit group forms. Members can view the
-              forms and upload only their own Individual Report.
+              Separate submission from the main forms. Generate the draft PDF,
+              collect signatures, and upload the signed PDF for advisor review.
             </p>
-            <Link to="/student/statement-letter">Create statement letter</Link>
+            <Link className="wf-button" to="/student/statement-letter">
+              Open statement letter
+            </Link>
           </section>
+          <StudentReshuffle
+            project={project}
+            reshuffle={workflow.leader_reshuffle}
+            onDone={reload}
+          />
           <StudentChanges
             project={project}
             requests={workflow.change_requests}

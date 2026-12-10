@@ -1,36 +1,79 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Link,
   useNavigate,
   useOutletContext,
   useParams,
 } from 'react-router-dom'
-import { apiRequest } from '../api.js'
+import { apiBlob, apiRequest } from '../api.js'
 import useApiResource from '../useApiResource.js'
 import { Feedback } from './components.jsx'
+import { fileSize } from './labels.js'
 
 function PeerReviewForm({ questionnaire, stageNo, teammate, response, onSaved }) {
   const [scores, setScores] = useState(response?.scores || {})
   const [answers, setAnswers] = useState(response?.answers || {})
   const [comments, setComments] = useState(response?.comments || '')
+  const [attachment, setAttachment] = useState(null)
+  const [attachmentOpenBusy, setAttachmentOpenBusy] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+
+  useEffect(
+    () => () => {
+      if (attachment?.previewUrl) URL.revokeObjectURL(attachment.previewUrl)
+    },
+    [attachment],
+  )
+
+  async function openExistingAttachment() {
+    if (!response?.id) return
+    setAttachmentOpenBusy(true)
+    setError(null)
+    try {
+      const blob = await apiBlob(`/peer-reviews/${response.id}/file`)
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.target = '_blank'
+      anchor.rel = 'noopener noreferrer'
+      anchor.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } catch (failure) {
+      setError(failure)
+    } finally {
+      setAttachmentOpenBusy(false)
+    }
+  }
 
   async function submit(event) {
     event.preventDefault()
     setBusy(true)
     setError(null)
     try {
-      await apiRequest('/student/peer-review', {
-        method: 'POST',
-        body: {
+      let body
+      if (attachment) {
+        body = new FormData()
+        body.append('questionnaire_id', questionnaire.id)
+        body.append('stage_no', String(stageNo))
+        body.append('reviewed_user_id', teammate.id)
+        body.append('scores', JSON.stringify(scores))
+        body.append('answers', JSON.stringify(answers))
+        body.append('comments', comments)
+        body.append('file', attachment.file)
+      } else {
+        body = {
           questionnaire_id: questionnaire.id,
           stage_no: stageNo,
           reviewed_user_id: teammate.id,
           scores,
           answers,
           comments,
-        },
+        }
+      }
+      await apiRequest('/student/peer-review', {
+        method: 'POST',
+        body,
       })
       onSaved()
     } catch (failure) {
@@ -45,6 +88,21 @@ function PeerReviewForm({ questionnaire, stageNo, teammate, response, onSaved })
       <article className="wf-panel wf-peer-review-card wf-peer-review-completed">
         <h2>{teammate.name}</h2>
         <p>This peer review is completed and cannot be changed.</p>
+        {response.attachment && (
+          <div className="wf-comment-attachment">
+            <span>
+              Attachment: <strong>{response.attachment.original_name}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => void openExistingAttachment()}
+              disabled={attachmentOpenBusy}
+            >
+              {attachmentOpenBusy ? 'Opening…' : 'View attachment'}
+            </button>
+          </div>
+        )}
+        <Feedback error={error} />
       </article>
     )
   }
@@ -185,6 +243,64 @@ function PeerReviewForm({ questionnaire, stageNo, teammate, response, onSaved })
             onChange={(event) => setComments(event.target.value)}
           />
         </label>
+        <label>
+          Supporting file or image (optional)
+          <input
+            key={attachment?.file?.name || `empty-pr-${teammate.id}`}
+            type="file"
+            accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.doc,.docx,application/pdf,image/png,image/jpeg,image/webp,text/plain,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            disabled={busy}
+            onChange={(event) => {
+              const file = event.target.files?.[0] || null
+              if (file && file.size > 20 * 1024 * 1024) {
+                event.currentTarget.value = ''
+                setError(new Error('Attachments must be 20 MB or smaller.'))
+                setAttachment(null)
+                return
+              }
+              setError(null)
+              setAttachment(
+                file
+                  ? {
+                      file,
+                      previewUrl: file.type.startsWith('image/')
+                        ? URL.createObjectURL(file)
+                        : null,
+                    }
+                  : null,
+              )
+            }}
+          />
+          <span className="wf-muted">
+            Attach a PDF, image, DOC/DOCX, or TXT file · 20 MB maximum
+          </span>
+        </label>
+        {attachment && (
+          <div className="wf-review-attachment-preview" role="status">
+            {attachment.previewUrl ? (
+              <img
+                src={attachment.previewUrl}
+                alt={`Preview of ${attachment.file.name}`}
+              />
+            ) : (
+              <span className="wf-review-file-icon" aria-hidden="true">
+                {attachment.file.name.split('.').pop()?.toUpperCase() || 'FILE'}
+              </span>
+            )}
+            <div className="wf-review-attachment-meta">
+              <strong>{attachment.file.name}</strong>
+              <span>{fileSize(attachment.file.size)} · Ready to upload</span>
+            </div>
+            <button
+              type="button"
+              className="wf-review-attachment-remove"
+              disabled={busy}
+              onClick={() => setAttachment(null)}
+            >
+              Remove
+            </button>
+          </div>
+        )}
         <div className="wf-actions">
           <button className="wf-button wf-primary" disabled={busy}>
             {busy ? 'Submitting…' : 'Submit peer review'}

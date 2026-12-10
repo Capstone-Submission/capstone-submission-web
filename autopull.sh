@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # * * * * * flock -n /tmp/capstone-deploy.lock /opt/capstone/autopull.sh >> /var/log/capstone-autopull.log 2>&1
+# chmod +x /opt/capstone/autopull.sh.
 set -Eeuo pipefail
 cd /opt/capstone
 

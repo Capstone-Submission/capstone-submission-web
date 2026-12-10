@@ -24,8 +24,8 @@ const MIME_EXTENSIONS = Object.freeze({
   ],
 })
 
-function attachmentDirectory(uploadDir) {
-  return path.join(resolveUploadDir(uploadDir), 'comment-attachments')
+function attachmentDirectory(uploadDir, subdir = 'comment-attachments') {
+  return path.join(resolveUploadDir(uploadDir), subdir)
 }
 
 function safeUnlink(filePath) {
@@ -40,8 +40,11 @@ function isAllowedFile(file) {
   )
 }
 
-export function createCommentUploadMiddleware(uploadDir) {
-  const directory = attachmentDirectory(uploadDir)
+export function createAttachmentUploadMiddleware(
+  uploadDir,
+  subdir = 'comment-attachments',
+) {
+  const directory = attachmentDirectory(uploadDir, subdir)
   const storage = multer.diskStorage({
     destination(_request, _file, callback) {
       fs.mkdir(directory, { recursive: true }, (error) => {
@@ -78,7 +81,7 @@ export function createCommentUploadMiddleware(uploadDir) {
             new HttpError(
               413,
               'ATTACHMENT_TOO_LARGE',
-              'Comment attachments must be 20 MB or smaller.',
+              'Attachments must be 20 MB or smaller.',
             ),
           )
         }
@@ -87,6 +90,10 @@ export function createCommentUploadMiddleware(uploadDir) {
       return next(error)
     })
   }
+}
+
+export function createCommentUploadMiddleware(uploadDir) {
+  return createAttachmentUploadMiddleware(uploadDir, 'comment-attachments')
 }
 
 async function inspectAttachment(file) {
@@ -133,13 +140,13 @@ async function inspectAttachment(file) {
   return { size: stat.size, sha256 }
 }
 
-export async function prepareCommentAttachment(file, uploadDir) {
+export async function prepareAttachment(file, uploadDir) {
   if (!file) return null
   try {
     const inspection = await inspectAttachment(file)
     return {
       attachment_path: path
-        .relative(path.resolve(uploadDir), file.path)
+        .relative(resolveUploadDir(uploadDir), file.path)
         .replace(/\\/g, '/'),
       attachment_original_name: path.basename(file.originalname).slice(0, 255),
       attachment_mime_type: file.mimetype,
@@ -152,8 +159,41 @@ export async function prepareCommentAttachment(file, uploadDir) {
   }
 }
 
-export async function discardCommentAttachment(file) {
+export const prepareCommentAttachment = prepareAttachment
+
+export async function discardAttachment(file) {
   await safeUnlink(file?.path)
+}
+
+export const discardCommentAttachment = discardAttachment
+
+export async function sendProtectedAttachment({
+  response,
+  uploadDir,
+  relativePath,
+  originalName,
+  mimeType,
+  fallbackName,
+}) {
+  const baseDir = resolveUploadDir(uploadDir)
+  const resolvedPath = path.resolve(baseDir, relativePath)
+  if (resolvedPath !== baseDir && !resolvedPath.startsWith(baseDir + path.sep)) {
+    throw new HttpError(404, 'NOT_FOUND', 'The attachment is unavailable.')
+  }
+  try {
+    const stat = await fsp.stat(resolvedPath)
+    if (!stat.isFile()) throw new Error('not a file')
+  } catch {
+    throw new HttpError(404, 'NOT_FOUND', 'The attachment was not found on disk.')
+  }
+  const safeName = (originalName || fallbackName).replace(/["\r\n\\]/g, '_')
+  response.set({
+    'Content-Type': mimeType || 'application/octet-stream',
+    'Content-Disposition': `inline; filename="${safeName}"`,
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  })
+  fs.createReadStream(resolvedPath).pipe(response)
 }
 
 export function commentAttachmentsDeliveryRouter({ pool, config }) {
@@ -185,32 +225,17 @@ export function commentAttachmentsDeliveryRouter({ pool, config }) {
       throw new HttpError(403, 'FORBIDDEN', 'You are not allowed to download this attachment.')
     }
 
-    const baseDir = path.resolve(config.uploadDir)
-    const resolvedPath = path.resolve(baseDir, comment.attachment_path)
-    if (resolvedPath !== baseDir && !resolvedPath.startsWith(baseDir + path.sep)) {
-      throw new HttpError(404, 'NOT_FOUND', 'The comment attachment is unavailable.')
-    }
-    try {
-      const stat = await fsp.stat(resolvedPath)
-      if (!stat.isFile()) throw new Error('not a file')
-    } catch {
-      throw new HttpError(404, 'NOT_FOUND', 'The comment attachment was not found on disk.')
-    }
-
     await audit(pool, request.user.id, 'comments.attachment_downloaded', `comments/${comment.id}`, {
       project_id: String(comment.project_id),
     })
-    const safeName = (comment.attachment_original_name || `comment-${comment.id}`).replace(
-      /["\r\n\\]/g,
-      '_',
-    )
-    response.set({
-      'Content-Type': comment.attachment_mime_type || 'application/octet-stream',
-      'Content-Disposition': `inline; filename="${safeName}"`,
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
+    await sendProtectedAttachment({
+      response,
+      uploadDir: config.uploadDir,
+      relativePath: comment.attachment_path,
+      originalName: comment.attachment_original_name,
+      mimeType: comment.attachment_mime_type,
+      fallbackName: `comment-${comment.id}`,
     })
-    fs.createReadStream(resolvedPath).pipe(response)
   })
   return router
 }
