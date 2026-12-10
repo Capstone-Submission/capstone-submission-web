@@ -11,10 +11,10 @@ export default function AuditPage() {
       <div className="admin-section-heading">
         <div>
           <h2 id="audit-title">Audit log</h2>
-          <p>Telusuri perubahan data dan akun beserta pelakunya.</p>
+          <p>Review data and account changes, including who made them.</p>
         </div>
         <button type="button" onClick={result.reload}>
-          Muat ulang
+          Reload
         </button>
       </div>
       <form
@@ -28,7 +28,7 @@ export default function AuditPage() {
         }}
       >
         <div className="admin-search">
-          <label htmlFor="audit-action">Aksi</label>
+          <label htmlFor="audit-action">Action</label>
           <input
             id="audit-action"
             name="action"
@@ -36,7 +36,7 @@ export default function AuditPage() {
           />
         </div>
         <div>
-          <label htmlFor="audit-user">ID pengguna (opsional)</label>
+          <label htmlFor="audit-user">User ID (optional)</label>
           <input
             id="audit-user"
             name="user_id"
@@ -44,7 +44,7 @@ export default function AuditPage() {
             pattern="[1-9][0-9]*"
           />
         </div>
-        <button type="submit">Terapkan filter</button>
+        <button type="submit">Apply filters</button>
       </form>
       <ResourceState resource={result} />
       {result.payload && (
@@ -53,32 +53,32 @@ export default function AuditPage() {
             className="admin-table-wrap"
             tabIndex={0}
             role="region"
-            aria-label="Tabel audit log"
+            aria-label="Audit log table"
           >
             <table className="admin-table">
               <thead>
                 <tr>
-                  <th>Waktu</th>
-                  <th>Pengguna</th>
-                  <th>Aksi</th>
+                  <th>Time</th>
+                  <th>User</th>
+                  <th>Action</th>
                   <th>Target</th>
-                  <th>Perubahan</th>
+                  <th>Changes</th>
                 </tr>
               </thead>
               <tbody>
                 {!result.payload.data.length && (
                   <EmptyRow columns={5}>
-                    Belum ada aktivitas untuk filter ini.
+                    No activity matches these filters.
                   </EmptyRow>
                 )}
                 {result.payload.data.map((entry) => (
                   <tr key={entry.id}>
                     <td>{formatDate(entry.created_at)}</td>
                     <td>
-                      {entry.actor?.name || 'Sistem'}
+                      {entry.actor?.name || 'System'}
                       {entry.actor && (
                         <span className="admin-cell-secondary">
-                          ID {entry.actor.id}
+                          ID: {entry.actor.id}
                         </span>
                       )}
                     </td>
@@ -86,7 +86,7 @@ export default function AuditPage() {
                     <td className="admin-id">{entry.target}</td>
                     <td>
                       <details>
-                        <summary>Lihat detail</summary>
+                        <summary>View details</summary>
                         <pre>{JSON.stringify(entry.details, null, 2)}</pre>
                       </details>
                     </td>

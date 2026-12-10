@@ -50,7 +50,7 @@ async function request(
   if (!response.ok) {
     const payload = await response.json().catch(() => null)
     const error = new Error(
-      payload?.message || 'Permintaan tidak berhasil. Coba lagi.',
+      payload?.message || 'The request failed. Please try again.',
     )
     error.status = response.status
     error.code = payload?.error?.code

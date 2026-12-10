@@ -21,17 +21,17 @@ export default function ProjectDetail() {
       <title>
         {project
           ? `${project.title} | President University`
-          : 'Detail proyek | President University'}
+          : 'Project details | President University'}
       </title>
       <Link className="catalog-return" to="/">
-        <span aria-hidden="true">←</span> Kembali ke katalog
+        <span aria-hidden="true">←</span> Back to catalog
       </Link>
-      {result.loading && <p role="status">Memuat detail proyek…</p>}
+      {result.loading && <p role="status">Loading project details…</p>}
       {unavailable && (
         <>
-          <h1>Proyek tidak ditemukan</h1>
+          <h1>Project not found</h1>
           <p className="detail-unavailable">
-            Proyek ini tidak tersedia di katalog publik.
+            This project is not available in the public catalog.
           </p>
         </>
       )}
@@ -41,7 +41,7 @@ export default function ProjectDetail() {
           <h1>{project.title}</h1>
           <div className="detail-meta">
             {project.categories.length > 0 && (
-              <ul className="project-categories" aria-label="Kategori proyek">
+              <ul className="project-categories" aria-label="Project categories">
                 {project.categories.map((category) => (
                   <li key={category.id} className="project-category-card">
                     {category.name}
@@ -59,14 +59,14 @@ export default function ProjectDetail() {
                 <img
                   className="project-image"
                   src={project.thumbnail_url}
-                  alt={`Ilustrasi ${project.title}`}
+                  alt={`Illustration of ${project.title}`}
                   width="720"
                   height="405"
                   fetchPriority="high"
                 />
               ) : (
                 <div className="project-image-placeholder">
-                  Gambar belum tersedia
+                  Image unavailable
                 </div>
               )}
             </figure>
@@ -74,18 +74,18 @@ export default function ProjectDetail() {
               className="detail-information"
               aria-labelledby="project-information"
             >
-              <h2 id="project-information">Informasi proyek</h2>
+              <h2 id="project-information">Project information</h2>
               <dl>
                 <div>
-                  <dt>Tim</dt>
-                  <dd>{project.team_name || 'Belum ditentukan'}</dd>
+                  <dt>Team</dt>
+                  <dd>{project.team_name || 'Not specified'}</dd>
                 </div>
                 <div>
-                  <dt>Dosen pembimbing</dt>
-                  <dd>{project.advisor?.name || 'Belum ditentukan'}</dd>
+                  <dt>Advisor</dt>
+                  <dd>{project.advisor?.name || 'Not assigned'}</dd>
                 </div>
                 <div>
-                  <dt>Program studi</dt>
+                  <dt>Study program</dt>
                   <dd>
                     {[
                       ...new Set(
@@ -93,24 +93,24 @@ export default function ProjectDetail() {
                           .map((member) => member.study_program?.name)
                           .filter(Boolean),
                       ),
-                    ].join(', ') || 'Belum ditentukan'}
+                    ].join(', ') || 'Not specified'}
                   </dd>
                 </div>
               </dl>
               <ProjectVideos project={project} />
               {project.title.startsWith('[DEMO]') && (
-                <p className="detail-sample">Data contoh</p>
+                <p className="detail-sample">Sample data</p>
               )}
             </aside>
             <div className="detail-story">
               <section>
-                <h2>Ringkasan</h2>
-                <p>{project.overview || 'Ringkasan belum tersedia.'}</p>
+                <h2>Overview</h2>
+                <p>{project.overview || 'No overview available.'}</p>
               </section>
               <section>
-                <h2>Komentar</h2>
+                <h2>Comments</h2>
                 <Notice error={comments.error} retry={comments.reload} />
-                {comments.loading && <p role="status">Memuat komentar…</p>}
+                {comments.loading && <p role="status">Loading comments…</p>}
                 {comments.payload &&
                   (comments.payload.data.length ? (
                     <ul className="detail-comments">
@@ -122,12 +122,12 @@ export default function ProjectDetail() {
                       ))}
                     </ul>
                   ) : (
-                    <p>Belum ada komentar.</p>
+                    <p>No comments yet.</p>
                   ))}
                 {comments.payload?.pagination.pages > 1 && (
                   <nav
                     className="catalog-page-controls"
-                    aria-label="Halaman komentar"
+                    aria-label="Comment pages"
                   >
                     <button
                       type="button"
@@ -136,9 +136,9 @@ export default function ProjectDetail() {
                         setCommentPaging({ projectId, page: commentPage - 1 })
                       }
                     >
-                      Sebelumnya
+                      Previous
                     </button>
-                    <span>Halaman {commentPage}</span>
+                    <span>Page {commentPage}</span>
                     <button
                       type="button"
                       disabled={
@@ -148,18 +148,18 @@ export default function ProjectDetail() {
                         setCommentPaging({ projectId, page: commentPage + 1 })
                       }
                     >
-                      Berikutnya
+                      Next
                     </button>
                   </nav>
                 )}
               </section>
               <section>
-                <h2>Anggota tim</h2>
+                <h2>Team members</h2>
                 <ul className="detail-members">
                   {project.members.map((member, index) => (
                     <li key={index}>
                       {member.name}
-                      {member.is_leader ? ' — Ketua tim' : ''}
+                      {member.is_leader ? ' — Team leader' : ''}
                     </li>
                   ))}
                 </ul>

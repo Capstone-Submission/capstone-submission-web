@@ -47,7 +47,7 @@ const publicProjectColumns = `p.id, p.title, p.overview, p.team_name, p.thumbnai
     ) ORDER BY pm.is_leader DESC, u.name)
     FROM project_members pm JOIN users u ON u.id = pm.user_id
     LEFT JOIN study_programs sp ON sp.id = pm.study_program_id
-    WHERE pm.project_id = p.id), '[]'::jsonb) AS members`
+    WHERE pm.project_id = p.id AND pm.removed_at IS NULL), '[]'::jsonb) AS members`
 
 const publicJoins =
   'FROM projects p JOIN periods pe ON pe.id = p.period_id LEFT JOIN users a ON a.id = p.advisor_id'
@@ -95,7 +95,7 @@ export function publicRouter(pool) {
     }
     if (input.study_program_id) {
       conditions.push(
-        `EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.study_program_id = ${add(input.study_program_id)})`,
+        `EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.removed_at IS NULL AND pm.study_program_id = ${add(input.study_program_id)})`,
       )
     }
     if (input.period_id)

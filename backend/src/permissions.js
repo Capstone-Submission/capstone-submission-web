@@ -57,9 +57,13 @@ export function capabilitiesFor(user, project, membership) {
 export async function loadProjectAccess(db, user, projectId) {
   const { rows } = await db.query(
     `SELECT p.id, p.advisor_id, p.status, p.is_published,
+      EXISTS (
+        SELECT 1 FROM periods pe WHERE pe.id = p.period_id AND pe.is_active
+      ) AS period_is_active,
       pm.id AS member_id, pm.is_leader
     FROM projects p
-    LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = $2
+    LEFT JOIN project_members pm ON pm.project_id = p.id
+      AND pm.user_id = $2 AND pm.removed_at IS NULL
     WHERE p.id = $1`,
     [projectId, user.id],
   )
@@ -72,6 +76,7 @@ export async function loadProjectAccess(db, user, projectId) {
     advisor_id: row.advisor_id == null ? null : String(row.advisor_id),
     status: row.status,
     is_published: row.is_published,
+    period_is_active: row.period_is_active,
   }
   const membership =
     row.member_id == null
@@ -131,6 +136,22 @@ export function requireProjectAccess(
         'FORBIDDEN',
         'You are not allowed to do this on this project.',
       )
+    }
+    if (
+      access.project.period_is_active === false &&
+      request.user.role === ROLES.STUDENT
+    ) {
+      throw new HttpError(
+        403,
+        'ACTIVE_PERIOD_REQUIRED',
+        'Your capstone project is outside the active academic period, or no active period has been selected.',
+      )
+    }
+    if (
+      access.project.period_is_active === false &&
+      request.user.role === ROLES.STAFF
+    ) {
+      throw new HttpError(404, 'NOT_FOUND', 'The project was not found.')
     }
     request.project = access.project
     request.membership = access.membership

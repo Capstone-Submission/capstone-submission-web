@@ -3,6 +3,10 @@ import { z } from 'zod'
 import { transaction, audit } from './db.js'
 import { idSchema, parse, requireRow } from './validation.js'
 import { defaultRequiredDocuments } from './document-checklist.js'
+import {
+  DEFAULT_FORM_DESCRIPTIONS,
+  defaultFormFields,
+} from './form-fields.js'
 
 const resources = {
   categories: {
@@ -74,13 +78,15 @@ export function masterDataRouter(pool) {
           for (const stage of defaultStages.rows) {
             await client.query(
               `INSERT INTO period_form_deadlines (
-                period_id, stage_id, name, deadline, is_active, late_penalty_percent, required_documents
-              ) VALUES ($1, $2, $3, NULL, TRUE, $4, $5::jsonb)
+                  period_id, stage_id, name, description, form_fields, deadline, is_active, late_penalty_percent, required_documents
+                ) VALUES ($1, $2, $3, $4, $5::jsonb, NULL, TRUE, $6, $7::jsonb)
               ON CONFLICT (period_id, stage_id) DO NOTHING`,
               [
                 created.id,
                 stage.id,
                 stage.name,
+                DEFAULT_FORM_DESCRIPTIONS[Number(stage.stage_no)] || '',
+                JSON.stringify(defaultFormFields(stage.stage_no)),
                 Number(stage.late_penalty_percent ?? 5),
                 JSON.stringify(defaultRequiredDocuments(stage.stage_no)),
               ],

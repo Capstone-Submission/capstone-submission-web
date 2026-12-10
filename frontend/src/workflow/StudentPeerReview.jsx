@@ -1,5 +1,10 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import {
+  Link,
+  useNavigate,
+  useOutletContext,
+  useParams,
+} from 'react-router-dom'
 import { apiRequest } from '../api.js'
 import useApiResource from '../useApiResource.js'
 import { Feedback } from './components.jsx'
@@ -10,13 +15,11 @@ function PeerReviewForm({ questionnaire, stageNo, teammate, response, onSaved })
   const [comments, setComments] = useState(response?.comments || '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
-  const [message, setMessage] = useState('')
 
   async function submit(event) {
     event.preventDefault()
     setBusy(true)
     setError(null)
-    setMessage('')
     try {
       await apiRequest('/student/peer-review', {
         method: 'POST',
@@ -29,13 +32,21 @@ function PeerReviewForm({ questionnaire, stageNo, teammate, response, onSaved })
           comments,
         },
       })
-      setMessage('Peer review saved.')
       onSaved()
     } catch (failure) {
       setError(failure)
     } finally {
       setBusy(false)
     }
+  }
+
+  if (response) {
+    return (
+      <article className="wf-panel wf-peer-review-card wf-peer-review-completed">
+        <h2>{teammate.name}</h2>
+        <p>This peer review is completed and cannot be changed.</p>
+      </article>
+    )
   }
 
   return (
@@ -50,7 +61,7 @@ function PeerReviewForm({ questionnaire, stageNo, teammate, response, onSaved })
         </div>
         <span className="wf-role">Teammate being reviewed</span>
       </header>
-      <Feedback error={error} message={message} />
+      <Feedback error={error} />
       <form className="wf-form" onSubmit={submit}>
         {questionnaire.criteria.map((criterion) => (
           <fieldset
@@ -176,7 +187,7 @@ function PeerReviewForm({ questionnaire, stageNo, teammate, response, onSaved })
         </label>
         <div className="wf-actions">
           <button className="wf-button wf-primary" disabled={busy}>
-            {busy ? 'Saving…' : response ? 'Update peer review' : 'Save peer review'}
+            {busy ? 'Submitting…' : 'Submit peer review'}
           </button>
         </div>
       </form>
@@ -186,6 +197,8 @@ function PeerReviewForm({ questionnaire, stageNo, teammate, response, onSaved })
 
 export default function StudentPeerReview() {
   const { stageNo } = useParams()
+  const navigate = useNavigate()
+  const { reload } = useOutletContext()
   const stageNumber = Number(stageNo)
   const resource = useApiResource(
     `/student/peer-review?stage_no=${stageNumber}`,
@@ -194,6 +207,11 @@ export default function StudentPeerReview() {
   const members = state?.teammates || []
   const responses = state?.my_responses || []
   const completion = state?.completion
+
+  function handleSaved() {
+    reload()
+    navigate('/student', { replace: true })
+  }
 
   return (
     <>
@@ -229,21 +247,37 @@ export default function StudentPeerReview() {
         </div>
       )}
       {state?.stage.available && state.questionnaire && (
-        <>
-          <section className="wf-panel" aria-live="polite">
-            <h2>{state.questionnaire.title}</h2>
-            {state.questionnaire.description && (
-              <p>{state.questionnaire.description}</p>
-            )}
+        !members.length ? (
+          <section className="wf-panel">
+            <h2>No teammates to review</h2>
             <p className="wf-muted">
-              Your peer review: {completion.completed_reviews}/
-              {completion.required_reviews} teammates complete. Team progress:
-              {completion.completed_reviewers}/{completion.total_reviewers}{' '}
-              members complete.
+              A one-person team does not need peer review.
             </p>
           </section>
-          {members.length ? (
-            members.map((teammate) => (
+        ) : completion.my_complete ? (
+          <section className="wf-panel wf-peer-review-completed">
+            <h2>Peer review completed</h2>
+            <p>
+              Your reviews for all teammates are complete. Team progress:{' '}
+              {completion.completed_reviewers}/{completion.total_reviewers}{' '}
+              members.
+            </p>
+          </section>
+        ) : (
+          <>
+            <section className="wf-panel" aria-live="polite">
+              <h2>{state.questionnaire.title}</h2>
+              {state.questionnaire.description && (
+                <p>{state.questionnaire.description}</p>
+              )}
+              <p className="wf-muted">
+                Your peer review: {completion.completed_reviews}/
+                {completion.required_reviews} teammates complete. Team progress:
+                {completion.completed_reviewers}/{completion.total_reviewers}{' '}
+                members complete.
+              </p>
+            </section>
+            {members.map((teammate) => (
               <PeerReviewForm
                 key={teammate.id}
                 questionnaire={state.questionnaire}
@@ -253,18 +287,11 @@ export default function StudentPeerReview() {
                   (item) =>
                     String(item.reviewed_user_id) === String(teammate.id),
                 )}
-                onSaved={resource.reload}
+                onSaved={handleSaved}
               />
-            ))
-          ) : (
-            <section className="wf-panel">
-              <h2>No teammates to review</h2>
-              <p className="wf-muted">
-                A one-person team does not need peer review.
-              </p>
-            </section>
-          )}
-        </>
+            ))}
+          </>
+        )
       )}
     </>
   )

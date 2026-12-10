@@ -1,17 +1,17 @@
 export { apiRequest as adminRequest } from '../api.js'
 
 export const roleNames = {
-  student: 'Mahasiswa',
-  staff: 'Staff / Dosen',
+  student: 'Student',
+  staff: 'Staff / Advisor',
   super_admin: 'Super Admin',
 }
 export const statusNames = {
   draft: 'Draft',
-  submitted: 'Diajukan',
-  revision_needed: 'Perlu revisi',
-  resubmitted: 'Diajukan ulang',
-  approved: 'Disetujui',
-  published: 'Terbit',
+  submitted: 'Submitted',
+  revision_needed: 'Revision needed',
+  resubmitted: 'Resubmitted',
+  approved: 'Approved',
+  published: 'Published',
 }
 
 export function queryString(values) {
@@ -23,7 +23,7 @@ export function queryString(values) {
 }
 
 export function formatDate(value) {
-  return new Intl.DateTimeFormat('id-ID', {
+  return new Intl.DateTimeFormat('en-US', {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(new Date(value))

@@ -62,7 +62,7 @@ async function authRequest(path, body) {
     response.status === 204 ? null : await response.json().catch(() => null)
   if (!response.ok) {
     const error = new Error(
-      payload?.message || 'Tidak dapat menghubungi layanan login. Coba lagi.',
+      payload?.message || 'Unable to reach the login service. Please try again.',
     )
     error.status = response.status
     throw error
@@ -73,7 +73,7 @@ async function authRequest(path, body) {
 export async function login(identifier, password) {
   const payload = await authRequest('login', { identifier, password })
   if (!payload.accessToken || !payload.user)
-    throw new Error('Respons login tidak lengkap. Coba lagi.')
+    throw new Error('The login response is incomplete. Please try again.')
   generation += 1
   publish({
     token: payload.accessToken,
@@ -103,7 +103,7 @@ export function restoreSession({ force = false } = {}) {
     try {
       const payload = await authRequest('refresh')
       if (!payload?.accessToken || !payload.user)
-        throw new Error('Respons sesi tidak lengkap.')
+        throw new Error('The session response is incomplete.')
       if (started === generation)
         publish({
           token: payload.accessToken,

@@ -11,7 +11,7 @@ import UsersPage from './admin/UsersPage.jsx'
 import ImportPage from './admin/ImportPage.jsx'
 import MasterDataPage from './admin/MasterDataPage.jsx'
 import ProjectsPage from './admin/ProjectsPage.jsx'
-import PeriodsPage from './admin/PeriodsPage.jsx'
+import PeriodsPage, { PeriodFormsPage } from './admin/PeriodsPage.jsx'
 import SettingsPage from './admin/SettingsPage.jsx'
 import PeerReviewsPage from './admin/PeerReviewsPage.jsx'
 import CommentsPage from './admin/CommentsPage.jsx'
@@ -65,6 +65,10 @@ const router = createBrowserRouter([
           { path: 'groups', element: <Navigate to="/admin/projects" replace /> },
           { path: 'projects', Component: ProjectsPage },
           { path: 'form-stages', element: <Navigate to="/admin/periods" replace /> },
+          {
+            path: 'periods/:periodId/forms',
+            Component: PeriodFormsPage,
+          },
           {
             path: 'categories',
             element: <MasterDataPage key="categories" resource="categories" />,

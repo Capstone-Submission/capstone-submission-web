@@ -15,8 +15,16 @@ import {
   submitStudentPeerReview,
 } from './peer-review.js'
 import { parse } from './validation.js'
+import { validateFormFieldValues } from './form-fields.js'
 
 const stageNoSchema = z.coerce.number().int().min(1).max(20)
+const PROJECT_FORM_FIELD_KEYS = [
+  'team_name',
+  'overview',
+  'youtube_url',
+  'form4_video_url',
+  'github_url',
+]
 const formTemplates = Object.freeze({
   1: fileURLToPath(
     new URL('../templates/form references/FORM 1.docx', import.meta.url),
@@ -75,11 +83,13 @@ const changeRequestSchema = z.strictObject({
 
 async function resolveStudentProject(db, userId) {
   const { rows } = await db.query(
-    `SELECT pm.id AS member_id, pm.is_leader, p.id AS project_id
+    `SELECT pm.id AS member_id, pm.is_leader, p.id AS project_id,
+      pe.is_active AS period_is_active
     FROM project_members pm
     JOIN projects p ON p.id = pm.project_id
-    WHERE pm.user_id = $1
-    ORDER BY p.created_at DESC, p.id DESC
+    JOIN periods pe ON pe.id = p.period_id
+    WHERE pm.user_id = $1 AND pm.removed_at IS NULL
+    ORDER BY pe.is_active DESC, p.created_at DESC, p.id DESC
     LIMIT 1`,
     [userId],
   )
@@ -88,6 +98,13 @@ async function resolveStudentProject(db, userId) {
       404,
       'PROJECT_NOT_FOUND',
       'You are not assigned to any capstone project.',
+    )
+  }
+  if (!rows[0].period_is_active) {
+    throw new HttpError(
+      403,
+      'ACTIVE_PERIOD_REQUIRED',
+      'Your capstone project is outside the active academic period, or no active period has been selected.',
     )
   }
   return {
@@ -170,6 +187,42 @@ export function studentRouter({ pool, config }) {
       )
     }
 
+    const values = { ...(input.data || {}) }
+    for (const key of PROJECT_FORM_FIELD_KEYS) {
+      if (input[key] !== undefined) values[key] = input[key]
+    }
+    const detailBeforeSave = await loadProjectWorkflowDetail(
+      pool,
+      membership.projectId,
+    )
+    const configuredStage = detailBeforeSave.stages.find(
+      (item) => item.stage_no === stageNo,
+    )
+    if (!configuredStage) {
+      throw new HttpError(404, 'FORM_NOT_FOUND', `Form ${stageNo} was not found.`)
+    }
+    const configuredFields = configuredStage.form_fields || []
+    const allowedKeys = new Set(configuredFields.map((field) => field.key))
+    const unknownKeys = Object.keys(values).filter(
+      (key) => !allowedKeys.has(key),
+    )
+    if (unknownKeys.length) {
+      throw new HttpError(
+        400,
+        'UNKNOWN_FORM_FIELD',
+        `Unknown form field(s): ${unknownKeys.join(', ')}.`,
+      )
+    }
+    const fieldIssues = validateFormFieldValues(configuredFields, values)
+    if (fieldIssues.length) {
+      throw new HttpError(
+        400,
+        'FORM_VALIDATION_ERROR',
+        'Correct the invalid form fields before saving.',
+        fieldIssues,
+      )
+    }
+
     await transitionStage(pool, {
       projectId: membership.projectId,
       stageNo,
@@ -177,40 +230,32 @@ export function studentRouter({ pool, config }) {
       actor: request.user,
     })
 
-    if (
-      input.data !== undefined ||
-      input.overview !== undefined ||
-      input.team_name !== undefined ||
-      input.youtube_url !== undefined ||
-      input.form4_video_url !== undefined ||
-      input.github_url !== undefined
-    ) {
+    if (Object.keys(values).length) {
       await transaction(pool, async (client) => {
-        if (input.data !== undefined) {
-          await client.query(
-            `UPDATE stage_submissions ss
-            SET data = COALESCE(ss.data, '{}'::jsonb) || $1::jsonb, updated_at = NOW()
-            FROM form_stages fs
-            WHERE ss.project_id = $2 AND fs.id = ss.stage_id AND fs.stage_no = $3`,
-            [JSON.stringify(input.data), membership.projectId, stageNo],
-          )
-        }
+        await client.query(
+          `UPDATE stage_submissions ss
+          SET data = COALESCE(ss.data, '{}'::jsonb) || $1::jsonb, updated_at = NOW()
+          FROM form_stages fs
+          WHERE ss.project_id = $2 AND fs.id = ss.stage_id AND fs.stage_no = $3`,
+          [JSON.stringify(values), membership.projectId, stageNo],
+        )
 
-        const projectFields = [
-          'overview',
-          'team_name',
-          'youtube_url',
-          'form4_video_url',
-          'github_url',
-        ].filter((key) => input[key] !== undefined)
+        const projectFields = PROJECT_FORM_FIELD_KEYS.filter((key) =>
+          Object.hasOwn(values, key),
+        )
 
         if (projectFields.length > 0) {
           const assignments = projectFields
             .map((key, index) => `${key} = $${index + 1}`)
             .join(', ')
+          const projectValues = projectFields.map((key) =>
+            typeof values[key] === 'string'
+              ? values[key]
+              : JSON.stringify(values[key]),
+          )
           await client.query(
             `UPDATE projects SET ${assignments} WHERE id = $${projectFields.length + 1}`,
-            [...projectFields.map((key) => input[key]), membership.projectId],
+            [...projectValues, membership.projectId],
           )
         }
       })
@@ -235,6 +280,53 @@ export function studentRouter({ pool, config }) {
     }
     const detail = await loadProjectWorkflowDetail(pool, membership.projectId)
     const stage = detail.stages.find((item) => item.stage_no === stageNo)
+    if (stage?.can_submit && stage.checklist.complete) {
+      const values = { ...(stage.data || {}) }
+      for (const field of stage.form_fields || []) {
+        if (
+          !Object.hasOwn(values, field.key) &&
+          PROJECT_FORM_FIELD_KEYS.includes(field.key) &&
+          detail.project[field.key] != null
+        ) {
+          values[field.key] = detail.project[field.key]
+        }
+      }
+      const fieldIssues = validateFormFieldValues(
+        stage.form_fields || [],
+        values,
+        { checkRequired: true },
+      )
+      if (fieldIssues.length) {
+        const missingGithub =
+          stage.form_fields?.some(
+            (field) =>
+              field.key === 'github_url' &&
+              field.type === 'url' &&
+              field.required,
+          ) &&
+          fieldIssues.some((issue) => issue.field === 'github_url')
+        if (stageNo === 5 && missingGithub) {
+          throw new HttpError(
+            409,
+            'GITHUB_URL_REQUIRED',
+            'Provide a valid GitHub / source code URL before submitting Form 5.',
+            [
+              {
+                field: 'github_url',
+                message:
+                  'GitHub / source code repository URL is required on Form 5.',
+              },
+            ],
+          )
+        }
+        throw new HttpError(
+          409,
+          'FORM_FIELDS_INCOMPLETE',
+          'Complete all required form fields before submitting.',
+          fieldIssues,
+        )
+      }
+    }
     if (stage?.can_submit && !stage.checklist.complete) {
       throw new HttpError(
         409,
@@ -250,25 +342,6 @@ export function studentRouter({ pool, config }) {
           })),
       )
     }
-    if (
-      stage?.can_submit &&
-      stageNo === 5 &&
-      (!detail.project.github_url ||
-        !/^https?:\/\//i.test(detail.project.github_url))
-    ) {
-      throw new HttpError(
-        409,
-        'GITHUB_URL_REQUIRED',
-        'Provide a valid GitHub / source code URL before submitting Form 5.',
-        [
-          {
-            field: 'github_url',
-            message: 'GitHub / source code repository URL is required on Form 5.',
-          },
-        ],
-      )
-    }
-
     const updated = await transitionStage(pool, {
       projectId: membership.projectId,
       stageNo,

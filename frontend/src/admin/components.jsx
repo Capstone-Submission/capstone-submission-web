@@ -19,7 +19,7 @@ export function Notice({ error, message, retry }) {
       ))}
       {error && retry && (
         <button type="button" onClick={retry}>
-          Coba lagi
+          Try again
         </button>
       )}
     </div>
@@ -30,7 +30,7 @@ export function ResourceState({ resource }) {
   if (resource.loading)
     return (
       <p className="admin-loading" role="status">
-        Memuat data…
+        Loading data…
       </p>
     )
   return <Notice error={resource.error} retry={resource.reload} />
@@ -39,23 +39,23 @@ export function ResourceState({ resource }) {
 export function Pagination({ pagination, onPage }) {
   if (!pagination || pagination.pages < 2) return null
   return (
-    <nav className="admin-pagination" aria-label="Halaman data">
+    <nav className="admin-pagination" aria-label="Data pagination">
       <span>
-        Halaman {pagination.page} dari {pagination.pages}
+        Page {pagination.page} of {pagination.pages}
       </span>
       <button
         type="button"
         disabled={pagination.page <= 1}
         onClick={() => onPage(pagination.page - 1)}
       >
-        Sebelumnya
+        Previous
       </button>
       <button
         type="button"
         disabled={pagination.page >= pagination.pages}
         onClick={() => onPage(pagination.page + 1)}
       >
-        Berikutnya
+        Next
       </button>
     </nav>
   )
@@ -85,9 +85,9 @@ export function Modal({ title, busy, onClose, children }) {
           type="button"
           disabled={busy}
           onClick={onClose}
-          aria-label="Tutup dialog"
+          aria-label="Close dialog"
         >
-          Tutup
+          Close
         </button>
       </div>
       {children}
@@ -95,16 +95,16 @@ export function Modal({ title, busy, onClose, children }) {
   )
 }
 
-export function FormActions({ busy, onCancel, label = 'Simpan perubahan' }) {
+export function FormActions({ busy, onCancel, label = 'Save changes' }) {
   return (
     <div className="admin-form-actions">
       {onCancel && (
         <button type="button" disabled={busy} onClick={onCancel}>
-          Batal
+          Cancel
         </button>
       )}
       <button className="admin-primary" type="submit" disabled={busy}>
-        {busy ? 'Menyimpan…' : label}
+        {busy ? 'Saving…' : label}
       </button>
     </div>
   )
@@ -112,7 +112,7 @@ export function FormActions({ busy, onCancel, label = 'Simpan perubahan' }) {
 
 export function EmptyRow({
   columns,
-  children = 'Belum ada data yang sesuai. Ubah pencarian atau tambahkan data baru.',
+  children = 'No matching records. Adjust your search or add a new record.',
 }) {
   return (
     <tr>
@@ -126,9 +126,9 @@ export function EmptyRow({
 export function AccessDenied() {
   return (
     <div className="admin-access">
-      <h1>Akses terbatas</h1>
-      <p>Halaman ini memerlukan akun Super Admin.</p>
-      <Link to="/">Kembali ke katalog</Link>
+      <h1>Access restricted</h1>
+      <p>This page requires a Super Admin account.</p>
+      <Link to="/">Back to catalog</Link>
     </div>
   )
 }

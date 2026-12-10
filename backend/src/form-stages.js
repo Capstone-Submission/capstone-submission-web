@@ -9,6 +9,13 @@ import {
   resolveRequiredDocuments,
 } from './document-checklist.js'
 import { DEFAULT_HARD_DEADLINE_DAYS } from './stage-engine.js'
+import {
+  DEFAULT_FORM_DESCRIPTIONS,
+  defaultFormFields,
+  formFieldsSchema,
+  normalizeFormDescription,
+  normalizeFormFields,
+} from './form-fields.js'
 
 const MAX_STAGE_NO = 20
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -119,6 +126,8 @@ const periodDeadlineItemSchema = z
     stage_id: idSchema.optional(),
     stage_no: z.coerce.number().int().min(1).max(MAX_STAGE_NO).optional(),
     name: z.string().trim().min(1).max(150).optional(),
+    description: z.string().max(5000).optional(),
+    form_fields: formFieldsSchema.optional(),
     deadline: deadlineValue.nullable().optional(),
     hard_deadline: deadlineValue.nullable().optional(),
     is_active: z.boolean().optional(),
@@ -138,6 +147,8 @@ const bulkPeriodDeadlinesSchema = z.strictObject({
 const createPeriodFormSchema = z.strictObject({
   stage_no: z.coerce.number().int().min(1).max(MAX_STAGE_NO).optional(),
   name: z.string().trim().min(1).max(150),
+  description: z.string().max(5000).optional(),
+  form_fields: formFieldsSchema.optional(),
   deadline: deadlineValue.nullable().optional().default(null),
   hard_deadline: deadlineValue.nullable().optional(),
   is_active: z.boolean().optional().default(true),
@@ -148,6 +159,8 @@ const createPeriodFormSchema = z.strictObject({
 const singlePeriodDeadlineSchema = z
   .strictObject({
     name: z.string().trim().min(1).max(150).optional(),
+    description: z.string().max(5000).optional(),
+    form_fields: formFieldsSchema.optional(),
     deadline: deadlineValue.nullable().optional(),
     hard_deadline: deadlineValue.nullable().optional(),
     is_active: z.boolean().optional(),
@@ -172,6 +185,8 @@ function normalizePeriodStageRow(row) {
     stage_id: String(row.stage_id),
     stage_no: stageNo,
     name: row.name,
+    description: normalizeFormDescription(row.description, stageNo),
+    form_fields: normalizeFormFields(row.form_fields, stageNo),
     deadline,
     hard_deadline: effectiveHard,
     hard_deadline_is_custom: Boolean(row.hard_deadline),
@@ -198,13 +213,15 @@ async function ensurePeriodFormsMaterialized(client, periodId) {
   for (const stage of defaults.rows) {
     await client.query(
       `INSERT INTO period_form_deadlines (
-        period_id, stage_id, name, deadline, hard_deadline, is_active, late_penalty_percent, required_documents, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, NOW())
+        period_id, stage_id, name, description, form_fields, deadline, hard_deadline, is_active, late_penalty_percent, required_documents, updated_at
+      ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10::jsonb, NOW())
       ON CONFLICT (period_id, stage_id) DO NOTHING`,
       [
         periodId,
         stage.id,
         stage.name,
+        DEFAULT_FORM_DESCRIPTIONS[Number(stage.stage_no)] || '',
+        JSON.stringify(defaultFormFields(stage.stage_no)),
         stage.default_deadline,
         stage.hard_deadline ??
           (stage.default_deadline
@@ -245,6 +262,8 @@ async function loadPeriodFormDeadlines(db, periodId) {
   const { rows } = await db.query(
     `SELECT fs.id AS stage_id, fs.stage_no,
       COALESCE(pfd.name, fs.name) AS name,
+      pfd.description,
+      pfd.form_fields,
       CASE WHEN pfd.id IS NOT NULL THEN pfd.deadline ELSE fs.default_deadline END AS deadline,
       CASE WHEN pfd.id IS NOT NULL THEN pfd.hard_deadline ELSE fs.hard_deadline END AS hard_deadline,
       COALESCE(pfd.is_active, fs.is_active) AS is_active,
@@ -362,13 +381,13 @@ export function formStagesRouter(pool) {
     const [periodsRes, stagesRes, overridesRes, documentTypes] =
       await Promise.all([
         pool.query(
-          'SELECT id, academic_year FROM periods ORDER BY academic_year DESC, id DESC',
+          'SELECT id, academic_year, is_active FROM periods ORDER BY academic_year DESC, id DESC',
         ),
         pool.query(
           `SELECT ${stageColumns} FROM form_stages ORDER BY stage_no, id`,
         ),
         pool.query(
-          `SELECT period_id, stage_id, name, deadline, hard_deadline, is_active, late_penalty_percent, required_documents
+          `SELECT period_id, stage_id, name, description, form_fields, deadline, hard_deadline, is_active, late_penalty_percent, required_documents
           FROM period_form_deadlines`,
         ),
         loadDocumentTypes(pool),
@@ -390,6 +409,8 @@ export function formStagesRouter(pool) {
                   stage_id: base.id,
                   stage_no: base.stage_no,
                   name: override.name || base.name,
+                  description: override.description,
+                  form_fields: override.form_fields,
                   deadline: override.deadline,
                   hard_deadline: override.hard_deadline,
                   is_active: override.is_active,
@@ -502,16 +523,21 @@ export function formStagesRouter(pool) {
         stageNo,
         input.required_documents ?? defaultRequiredDocuments(stageNo),
       )
+      const description =
+        input.description ?? DEFAULT_FORM_DESCRIPTIONS[stageNo] ?? ''
+      const formFields = input.form_fields ?? defaultFormFields(stageNo)
 
       const { rows } = await client.query(
         `INSERT INTO period_form_deadlines (
-          period_id, stage_id, name, deadline, hard_deadline, is_active, late_penalty_percent, required_documents, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, NOW())
-        RETURNING stage_id, name, deadline, hard_deadline, is_active, late_penalty_percent, required_documents`,
+          period_id, stage_id, name, description, form_fields, deadline, hard_deadline, is_active, late_penalty_percent, required_documents, updated_at
+        ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10::jsonb, NOW())
+        RETURNING stage_id, name, description, form_fields, deadline, hard_deadline, is_active, late_penalty_percent, required_documents`,
         [
           periodId,
           stage.id,
           input.name,
+          description,
+          JSON.stringify(formFields),
           input.deadline,
           nextHardDeadline,
           input.is_active,
@@ -562,7 +588,7 @@ export function formStagesRouter(pool) {
       ).rows
       const existingRows = (
         await client.query(
-          `SELECT stage_id, name, deadline, hard_deadline, is_active, late_penalty_percent, required_documents
+          `SELECT stage_id, name, description, form_fields, deadline, hard_deadline, is_active, late_penalty_percent, required_documents
           FROM period_form_deadlines WHERE period_id = $1 FOR UPDATE`,
           [periodId],
         )
@@ -596,6 +622,14 @@ export function formStagesRouter(pool) {
           item.name !== undefined
             ? item.name
             : existing?.name || stage.name
+        const nextDescription =
+          item.description !== undefined
+            ? item.description
+            : normalizeFormDescription(existing?.description, stage.stage_no)
+        const nextFormFields =
+          item.form_fields !== undefined
+            ? item.form_fields
+            : normalizeFormFields(existing?.form_fields, stage.stage_no)
         const nextDeadline =
           item.deadline !== undefined
             ? item.deadline
@@ -634,10 +668,12 @@ export function formStagesRouter(pool) {
 
         await client.query(
           `INSERT INTO period_form_deadlines (
-            period_id, stage_id, name, deadline, hard_deadline, is_active, late_penalty_percent, required_documents, updated_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, NOW())
+            period_id, stage_id, name, description, form_fields, deadline, hard_deadline, is_active, late_penalty_percent, required_documents, updated_at
+          ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10::jsonb, NOW())
           ON CONFLICT (period_id, stage_id) DO UPDATE SET
             name = EXCLUDED.name,
+            description = EXCLUDED.description,
+            form_fields = EXCLUDED.form_fields,
             deadline = EXCLUDED.deadline,
             hard_deadline = EXCLUDED.hard_deadline,
             is_active = EXCLUDED.is_active,
@@ -648,6 +684,8 @@ export function formStagesRouter(pool) {
             periodId,
             stage.id,
             nextName,
+            nextDescription,
+            JSON.stringify(nextFormFields),
             nextDeadline,
             nextHardDeadline,
             nextActive,
@@ -732,7 +770,7 @@ export function formStagesRouter(pool) {
         ),
       )
       const existingRes = await client.query(
-        `SELECT name, deadline, hard_deadline, is_active, late_penalty_percent, required_documents
+        `SELECT name, description, form_fields, deadline, hard_deadline, is_active, late_penalty_percent, required_documents
         FROM period_form_deadlines
         WHERE period_id = $1 AND stage_id = $2 FOR UPDATE`,
         [periodId, stageId],
@@ -743,6 +781,14 @@ export function formStagesRouter(pool) {
         input.name !== undefined
           ? input.name
           : existing?.name || stage.name
+      const nextDescription =
+        input.description !== undefined
+          ? input.description
+          : normalizeFormDescription(existing?.description, stage.stage_no)
+      const nextFormFields =
+        input.form_fields !== undefined
+          ? input.form_fields
+          : normalizeFormFields(existing?.form_fields, stage.stage_no)
       const nextDeadline =
         input.deadline !== undefined
           ? input.deadline
@@ -781,21 +827,25 @@ export function formStagesRouter(pool) {
 
       const { rows } = await client.query(
         `INSERT INTO period_form_deadlines (
-          period_id, stage_id, name, deadline, hard_deadline, is_active, late_penalty_percent, required_documents, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, NOW())
+          period_id, stage_id, name, description, form_fields, deadline, hard_deadline, is_active, late_penalty_percent, required_documents, updated_at
+        ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10::jsonb, NOW())
         ON CONFLICT (period_id, stage_id) DO UPDATE SET
           name = EXCLUDED.name,
+          description = EXCLUDED.description,
+          form_fields = EXCLUDED.form_fields,
           deadline = EXCLUDED.deadline,
           hard_deadline = EXCLUDED.hard_deadline,
           is_active = EXCLUDED.is_active,
           late_penalty_percent = EXCLUDED.late_penalty_percent,
           required_documents = EXCLUDED.required_documents,
           updated_at = NOW()
-        RETURNING stage_id, name, deadline, hard_deadline, is_active, late_penalty_percent, required_documents`,
+        RETURNING stage_id, name, description, form_fields, deadline, hard_deadline, is_active, late_penalty_percent, required_documents`,
         [
           periodId,
           stageId,
           nextName,
+          nextDescription,
+          JSON.stringify(nextFormFields),
           nextDeadline,
           nextHardDeadline,
           nextActive,

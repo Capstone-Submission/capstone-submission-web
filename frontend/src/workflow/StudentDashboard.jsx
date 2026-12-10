@@ -52,7 +52,11 @@ export default function StudentDashboard() {
                     </h2>
                     <Status value={stage.status} />
                   </div>
-                  <p>{stageDescriptions[stage.stage_no]}</p>
+                  {(stage.description ?? stageDescriptions[stage.stage_no]) && (
+                    <p>
+                      {stage.description ?? stageDescriptions[stage.stage_no]}
+                    </p>
+                  )}
                   <Deadline stage={stage} />
                   <div className="wf-stage-bottom">
                     <span>
@@ -76,47 +80,62 @@ export default function StudentDashboard() {
                 </div>
               </article>
               {stage.has_submitted && (
-                <section
-                  className="wf-peer-review-step"
-                  aria-label={`Peer review setelah Form ${stage.stage_no}`}
-                >
-                  <div className="wf-peer-review-step-heading">
-                    <span className="wf-step-label">Peer review · next step</span>
-                    <h3>Peer review after Form {stage.stage_no}</h3>
-                  </div>
-                  <p>
-                    {stage.stage_no < workflow.stages.length
-                      ? 'Each member rates the other team members before the next form can open.'
-                      : 'Each member can complete the final peer review for the other team members.'}
-                  </p>
-                  {!stage.peer_review_after?.required ? (
+                !stage.peer_review_after?.required ? (
+                  <section
+                    className="wf-peer-review-step"
+                    aria-label={`Peer review after Form ${stage.stage_no}`}
+                  >
                     <p className="wf-peer-review-progress">
                       Peer review is not required for this team.
                     </p>
-                  ) : (
-                    <>
-                      <p className="wf-peer-review-progress">
+                  </section>
+                ) : stage.peer_review_after.complete ? (
+                  <details
+                    className="wf-peer-review-step wf-peer-review-collapsed"
+                  >
+                    <summary>
+                      <strong>
+                        Peer review after Form {stage.stage_no} is completed
+                      </strong>
+                      <span>
                         {stage.peer_review_after.completed_reviewers}/
-                        {stage.peer_review_after.total_reviewers} members have
-                        completed peer review
-                        {stage.peer_review_after.complete ? ' · Complete' : ''}
-                      </p>
-                      <div className="wf-stage-bottom">
-                        <span>
-                          Form submitted; peer review is available.
-                        </span>
-                        <Link
-                          className="wf-button wf-peer-review-button"
-                          to={`/student/peer-review/${stage.stage_no}`}
-                        >
-                          {stage.peer_review_after.complete
-                            ? 'View peer review'
-                            : 'Complete peer review'}
-                        </Link>
-                      </div>
-                    </>
-                  )}
-                </section>
+                        {stage.peer_review_after.total_reviewers} members
+                      </span>
+                    </summary>
+                    <p>All team members completed this peer review.</p>
+                  </details>
+                ) : (
+                  <section
+                    className="wf-peer-review-step"
+                    aria-label={`Peer review after Form ${stage.stage_no}`}
+                  >
+                    <div className="wf-peer-review-step-heading">
+                      <span className="wf-step-label">
+                        Peer review · next step
+                      </span>
+                      <h3>Peer review after Form {stage.stage_no}</h3>
+                    </div>
+                    <p>
+                      {stage.stage_no < workflow.stages.length
+                        ? 'Each member rates the other team members before the next form can open.'
+                        : 'Each member can complete the final peer review for the other team members.'}
+                    </p>
+                    <p className="wf-peer-review-progress">
+                      {stage.peer_review_after.completed_reviewers}/
+                      {stage.peer_review_after.total_reviewers} members have
+                      completed peer review
+                    </p>
+                    <div className="wf-stage-bottom">
+                      <span>Form submitted; peer review is available.</span>
+                      <Link
+                        className="wf-button wf-peer-review-button"
+                        to={`/student/peer-review/${stage.stage_no}`}
+                      >
+                        Complete peer review
+                      </Link>
+                    </div>
+                  </section>
+                )
               )}
             </div>
           ))}

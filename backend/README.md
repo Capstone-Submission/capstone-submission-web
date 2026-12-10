@@ -13,14 +13,14 @@ Halaman dan cara mencoba tersedia di [panduan frontend](../frontend/README.md). 
 | `GET /student/stages/:stageNo/template`               | Unduh template DOCX untuk Form 1 sampai 5                                        |
 | `GET /student/peer-review?stage_no=:stageNo`          | Kuesioner aktif, peer review untuk Form tersebut, dan progres kelompok             |
 | `POST /student/peer-review`                           | Isi atau perbarui penilaian; body wajib menyertakan `stage_no`                     |
-| `PUT /student/stages/:stageNo`                        | Group leader only: save `data.summary`, team/project fields, and video links      |
+| `PUT /student/stages/:stageNo`                        | Group leader only: save configured form input values in `data`                    |
 | `POST /student/stages/:stageNo/documents`             | Leader uploads group documents; each member may upload only their own `individual_report` |
 | `POST /student/stages/:stageNo/submit`                | Pengumpulan oleh ketua; dokumen wajib diperiksa di server                         |
 | `GET /documents/:id/file`                             | PDF melalui Bearer token dan izin kelompok/role                                   |
 | `GET /advisor/groups`                                 | Daftar dengan `scope=mine/all`, keyword, status, periode, dan pagination          |
 | `GET /advisor/groups/:projectId`                      | Detail workflow, `capabilities`, checklist, dan batas upload                      |
-| `POST /advisor/stages/:submissionId/approve`          | Persetujuan Advisor yang ditugaskan atau Admin                                    |
-| `POST /advisor/stages/:submissionId/request-revision` | Revisi dengan `note` wajib                                                        |
+| `POST /advisor/stages/:submissionId/approve`          | Persetujuan Advisor/Admin; `note` dan `file` multipart opsional                    |
+| `POST /advisor/stages/:submissionId/request-revision` | Revisi dengan `note` wajib; `file` multipart opsional                             |
 | `POST /advisor/stages/:submissionId/comments`         | Komentar form; multipart `file` opsional untuk PDF, image, DOC/DOCX, atau TXT     |
 | `GET /advisor/comments/:id/file`                      | Attachment komentar melalui endpoint berizin                                      |
 
@@ -28,13 +28,15 @@ Form 1 sampai 4 memerlukan setidaknya satu PDF aktif. Required documents are res
 
 Mahasiswa dapat mengunduh template DOCX yang sesuai dari halaman setiap Form, melengkapinya secara offline, lalu mengunggah hasil PDF. Template Form 1–5 berisi panduan proposal, system analysis, design, implementation, dan conclusion.
 
+Admin mengelola deskripsi dan input tiap Form melalui `/admin/periods/:periodId/forms`. Konfigurasi tersimpan per periode, dan input mahasiswa disimpan pada data submission form tersebut. Tipe input yang tersedia adalah short text, long text, URL, number, date, checkbox, dan multiple choice. Persyaratan dokumen tetap dikelola terpisah melalui Batas file.
+
 Setelah setiap form dikirim, setiap mahasiswa mengisi peer review untuk masing-masing anggota kelompok lainnya. Jika memilih No pada pertanyaan Yes/No, mahasiswa wajib memberikan alasan minimal 100 karakter. Peer review tiap form disimpan terpisah; semua anggota harus menyelesaikan review form sebelumnya agar form aktif berikutnya dapat dibuka. Persetujuan Advisor tetap diwajibkan. Pengiriman atau pengubahan draft form yang masih terkunci menghasilkan `409 PEER_REVIEW_INCOMPLETE`. Mengisi review sebelum form dikirim menghasilkan `409 FORM_NOT_SUBMITTED`. Kuesioner awal berisi tiga pertanyaan Yes/No yang dikelola Admin di menu Peer Review.
 
 `max_pdfs_per_form` applies to generic form uploads. Typed checklists use one active file per type, or one per member for Individual Reports. A member cannot edit or submit group forms, upload group documents, or replace another member's report. Duplicate files without replacement return `409 DOCUMENT_ALREADY_EXISTS`. Admin size limits, the 100 MB hard upload limit, and total project quota still apply.
 
 Setiap stage detail sekarang memuat `checklist: { items, complete, completed_count, required_count }`. `upload_limits` memuat `max_pdfs_per_form`, `total_project_mb`, `max_upload_mb`, dan `document_limits`. Frontend tidak perlu mengakses pengaturan Admin untuk menampilkan batas yang berlaku.
 
-Komentar Advisor dapat menyertakan satu attachment sampai 20 MB. Server memvalidasi extension, MIME type, dan magic bytes untuk PDF/image; metadata disimpan bersama komentar dan file hanya dapat dibaca oleh anggota proyek, Advisor/Admin yang berwenang. Di dashboard Advisor, area keputusan, komentar, dan revision request ditempatkan sebagai panel lebar di bawah detail form.
+Form Advisor menyatukan komentar, permintaan revisi, dan persetujuan dalam satu form. Ketiganya dapat menyertakan satu attachment sampai 20 MB. Server memvalidasi extension, MIME type, dan magic bytes untuk PDF/image; lampiran keputusan ditautkan ke entri riwayatnya dan file hanya dapat dibaca oleh anggota proyek, Advisor/Admin yang berwenang.
 
 ## Menjalankan secara lokal
 
@@ -53,6 +55,30 @@ npm start
 Jika `.env` sudah ada, isi variabel yang belum tersedia tanpa menimpa konfigurasi tim. Ubah `JWT_ACCESS_SECRET` menjadi secret lokal. Server memakai port 4000 dan membaca `.env` di root repo. Migrasi juga bisa dipakai pada database yang sudah berisi skema tim. Setiap migrasi dijalankan sekali dalam transaksi dan tidak menghapus data lama.
 
 `db:seed` adalah perintah khusus development. Seed bisa dijalankan ulang, mempertahankan password akun yang sudah dibuat, dan menambah data contoh yang belum ada. Tidak ada proses seed otomatis ketika server dimulai.
+
+## Produksi: Docker Compose, Nginx, dan Cloudflare Tunnel
+
+Stack produksi menjalankan PostgreSQL, API Node.js, frontend hasil build yang disajikan Nginx, serta `cloudflared`. Database hanya terhubung ke jaringan internal Docker; tidak ada port database, API, atau Nginx yang dipublikasikan ke host. Cloudflare Tunnel meneruskan trafik HTTPS publik ke `http://nginx:80`. Folder upload dan database memakai volume persisten.
+
+Di Linux server, salin `production.env.example` menjadi `.env`, lalu ganti semua nilai `REPLACE_WITH_...`. Set `CORS_ORIGIN` ke origin HTTPS domain publik dan gunakan password acak berupa hex supaya aman di dalam URL database. `deploy.sh` dan `seed-production.sh` menolak template yang belum diganti. Contoh generator untuk password database dan JWT secret:
+
+```sh
+openssl rand -hex 32
+```
+
+Masukkan password database yang sama ke `POSTGRES_PASSWORD` dan bagian password di `DATABASE_URL`, dengan format `postgresql://capstone_app:<password-hex>@db:5432/capstone_prod`; URL memakai host `db` dan port `5432` agar API dan migrasi tersambung dari jaringan Compose. Isi `CLOUDFLARE_TUNNEL_TOKEN` dari dashboard Cloudflare. Konfigurasikan Public Hostname tunnel untuk domain Anda dengan service `http://nginx:80`. Jangan commit `.env`.
+
+Deploy membangun image frontend/backend, menyalakan database, menerapkan migrasi, lalu menjalankan stack. Seed awal sengaja terpisah dan hanya dijalankan saat bootstrap:
+
+```sh
+chmod +x deploy.sh seed-production.sh
+./deploy.sh
+./seed-production.sh
+```
+
+`seed-production.sh` memerlukan `PROD_INITIAL_ADMIN_ID`, `PROD_INITIAL_ADMIN_NAME`, `PROD_INITIAL_ADMIN_EMAIL`, `PROD_INITIAL_ADMIN_PASSWORD`, dan `PROD_STUDENT_DEFAULT_PASSWORD`. Seed membuat Super Admin, program studi Informatika, Form 1–5, serta lima akun Student dengan ID `001202400001` sampai `001202400005` dan nama `Mahasiswa 1–5`. Tidak ada akun atau proyek demo. Password awal Student sama; bagikan dengan aman dan minta mereka menggantinya setelah login. Seed dapat diulang tanpa mengganti password akun yang sudah ada.
+
+Jalankan `./deploy.sh` kembali untuk deploy berikutnya; script tidak menjalankan seed. `npm run db:seed` tetap khusus development. Cloudflare Tunnel menangani TLS publik, sedangkan Nginx menerima HTTP hanya di jaringan Docker. Pastikan ukuran upload yang diizinkan aplikasi juga sesuai batas upload paket/domain Cloudflare Anda.
 
 ## Data dummy
 
@@ -129,6 +155,10 @@ Respons proyek berisi `id`, `title`, `overview`, `team_name`, `thumbnail_url`, `
 | POST                    | `/api/admin/users/:id/reset-password` | `{ "new_password": "..." }`                                                          |
 | PATCH                   | `/api/admin/projects/:id/advisor`     | `{ "advisor_id": "..." }`, harus staff aktif                                         |
 | GET                     | `/api/admin/projects`                 | Daftar seluruh proyek dengan filter `keyword`, `status`, `page`, `limit`             |
+| GET                     | `/api/admin/groups`                   | Daftar grup/proyek dengan filter periode, advisor, status, keyword, dan pagination    |
+| GET                     | `/api/admin/groups/candidates`        | `period_id`, `keyword`, `page`, `limit`; mahasiswa aktif yang belum masuk grup pada periode itu |
+| POST                    | `/api/admin/groups`                   | `title`, `team_name`, `period_id` wajib; advisor opsional; `student_ids` dan `leader_id` opsional untuk grup kosong |
+| POST                    | `/api/admin/groups/:projectId/members`| `student_ids`, `remove_student_ids`, dan `leader_id`; dapat menambah/meng-unassign anggota serta mengubah ketua |
 | PATCH                   | `/api/admin/projects/:id/status`      | Override status, dengan `status` dan `reason`                                        |
 | POST                    | `/api/admin/projects/:id/unpublish`   | Batalkan publikasi, dengan `reason`                                                  |
 | GET                     | `/api/admin/projects/:id/history`     | Riwayat administrasi status dan advisor                                              |
@@ -140,10 +170,15 @@ Respons proyek berisi `id`, `title`, `overview`, `team_name`, `thumbnail_url`, `
 | GET, PATCH, PUT, DELETE | `/api/admin/study-programs/:id`       | Penghapusan yang masih direferensikan menghasilkan 409                               |
 | GET, POST               | `/api/admin/periods`                  | POST menerima `academic_year` seperti `2026/2027`                                   |
 | GET, PATCH, PUT, DELETE | `/api/admin/periods/:id`              | Periode berdasarkan satu tahun ajaran                                               |
+| GET, PUT                | `/api/admin/periods/:id/forms`        | Baca dan simpan nama, deskripsi, input, tenggat, penalti, dan status Form per periode |
+| POST                    | `/api/admin/periods/:id/forms`        | Tambahkan Form pada periode tersebut                                                |
+| PATCH, DELETE           | `/api/admin/periods/:id/forms/:stageId` | Ubah atau hapus konfigurasi Form per periode                                     |
 | GET, PATCH              | `/api/admin/settings`                 | Batas total proyek dan tipe/batas setiap dokumen                                     |
 | GET                     | `/api/admin/audit-logs`               | `page`, `limit`, `user_id`, `action` opsional                                        |
 
 Role yang diterima adalah `student`, `staff`, dan `super_admin`. Akun student membutuhkan `study_program_id`. Password minimal delapan karakter dan maksimal 72 byte UTF-8 karena batas bcrypt. PATCH membutuhkan setidaknya satu field. Field yang tidak dikenal ditolak. Semua mutasi Admin menulis audit dalam transaksi yang sama dengan perubahan data.
+
+Grup direpresentasikan oleh satu baris `projects`; anggotanya tersimpan di `project_members`, jadi tabel `groups` terpisah tidak digunakan. Admin dapat membuat grup tanpa anggota, lalu menugaskan mahasiswa dari halaman grup/proyek. Grup yang dibuat bersama anggota memerlukan satu ketua yang dipilih dari anggota tersebut. Jika grup belum memiliki ketua, mahasiswa pertama yang ditambahkan otomatis menjadi ketua. Saat assignment, Admin dapat mempertahankan atau mengubah ketua, termasuk memilih ketua tanpa menambah mahasiswa, serta meng-unassign anggota. Jika ketua di-unassign sementara anggota lain tersisa, Admin wajib memilih ketua pengganti. Penghapusan keanggotaan bersifat soft removal agar dokumen dan riwayat lama tetap tertaut; mahasiswa yang di-unassign dapat ditempatkan kembali. Penugasan hanya menerima mahasiswa aktif dengan program studi dan mencegah mahasiswa masuk ke lebih dari satu grup pada periode akademik yang sama.
 
 ## Panel Super Admin
 

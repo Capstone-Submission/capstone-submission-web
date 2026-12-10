@@ -22,8 +22,8 @@ function createWorkflowMockPool() {
       { id: '8', student_staff_id: 'STU-P2-2', name: 'Period 2 Member', role: 'student', study_program_id: '1', email: 'stup22@example.invalid', is_active: true },
     ],
     periods: [
-      { id: '1', academic_year: '2025/2026' },
-      { id: '2', academic_year: '2026/2027' },
+      { id: '1', academic_year: '2025/2026', is_active: true },
+      { id: '2', academic_year: '2026/2027', is_active: true },
     ],
     studyPrograms: [{ id: '1', name: 'Informatika' }],
     categories: [{ id: '1', name: 'AI' }],
@@ -145,6 +145,8 @@ function createWorkflowMockPool() {
                   id: stage.id,
                   stage_no: stage.stage_no,
                   name: ov.name || stage.name,
+                  description: ov.description,
+                  form_fields: ov.form_fields,
                   default_deadline: ov.deadline,
                   hard_deadline: ov.hard_deadline ?? null,
                   is_active: ov.is_active,
@@ -161,6 +163,8 @@ function createWorkflowMockPool() {
                 id: stage.id,
                 stage_no: stage.stage_no,
                 name: stage.name,
+                description: null,
+                form_fields: null,
                 default_deadline: stage.default_deadline,
                 hard_deadline: stage.hard_deadline ?? null,
                 is_active: stage.is_active,
@@ -248,7 +252,175 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: pe ? [{ ...pe }] : [], rowCount: pe ? 1 : 0 })
     }
 
-    if (q.startsWith('SELECT id, academic_year FROM periods ORDER BY')) {
+    if (q.startsWith("SELECT COUNT(*) FROM users u WHERE u.role = 'student'")) {
+      const periodId = String(params[0])
+      const term = String(params[1] || '').replace(/^%|%$/g, '').toLowerCase()
+      const rows = state.users.filter((user) => {
+        const assigned = state.projectMembers.some((member) => {
+          const project = state.projects.find((item) => item.id === member.project_id)
+          return (
+            member.removed_at == null &&
+            member.user_id === user.id &&
+            project?.period_id === periodId
+          )
+        })
+        return (
+          user.role === 'student' &&
+          user.is_active &&
+          user.study_program_id != null &&
+          !assigned &&
+          (!term ||
+            user.name.toLowerCase().includes(term) ||
+            user.student_staff_id.toLowerCase().includes(term))
+        )
+      })
+      return Promise.resolve({ rows: [{ count: String(rows.length) }], rowCount: 1 })
+    }
+
+    if (q.startsWith('SELECT u.id::text, u.student_staff_id, u.name, sp.name AS study_program FROM users u')) {
+      const periodId = String(params[0])
+      const term = String(params[1] || '').replace(/^%|%$/g, '').toLowerCase()
+      const rows = state.users
+        .filter((user) => {
+          const assigned = state.projectMembers.some((member) => {
+            const project = state.projects.find((item) => item.id === member.project_id)
+            return (
+              member.removed_at == null &&
+              member.user_id === user.id &&
+              project?.period_id === periodId
+            )
+          })
+          return (
+            user.role === 'student' &&
+            user.is_active &&
+            user.study_program_id != null &&
+            !assigned &&
+            (!term ||
+              user.name.toLowerCase().includes(term) ||
+              user.student_staff_id.toLowerCase().includes(term))
+          )
+        })
+        .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+        .slice(Number(params[3]), Number(params[3]) + Number(params[2]))
+        .map((user) => ({
+          id: user.id,
+          student_staff_id: user.student_staff_id,
+          name: user.name,
+          study_program: state.studyPrograms.find(
+            (program) => program.id === user.study_program_id,
+          )?.name,
+        }))
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('SELECT id, study_program_id FROM users WHERE id = ANY($1::bigint[])')) {
+      const ids = params[0].map(String)
+      const rows = state.users
+        .filter((user) => ids.includes(user.id) && user.role === 'student' && user.is_active)
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map(({ id, study_program_id }) => ({ id, study_program_id }))
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('SELECT id, period_id FROM projects WHERE id = $1 FOR UPDATE')) {
+      const project = state.projects.find((item) => item.id === String(params[0]))
+      return Promise.resolve({
+        rows: project ? [{ id: project.id, period_id: project.period_id }] : [],
+        rowCount: project ? 1 : 0,
+      })
+    }
+
+    if (q.startsWith('SELECT pm.user_id, p.id AS project_id, p.team_name FROM project_members pm JOIN projects p')) {
+      const periodId = String(params[0])
+      const ids = params[1].map(String)
+      const rows = state.projectMembers
+        .filter((member) => {
+          const project = state.projects.find((item) => item.id === member.project_id)
+          return (
+            member.removed_at == null &&
+            ids.includes(member.user_id) &&
+            project?.period_id === periodId
+          )
+        })
+        .map((member) => {
+          const project = state.projects.find((item) => item.id === member.project_id)
+          return {
+            user_id: member.user_id,
+            project_id: project.id,
+            team_name: project.team_name,
+          }
+        })
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('SELECT user_id, is_leader FROM project_members WHERE project_id = $1 AND removed_at IS NULL FOR UPDATE')) {
+      const rows = state.projectMembers
+        .filter(
+          (member) =>
+            member.project_id === String(params[0]) &&
+            member.removed_at == null,
+        )
+        .map((member) => ({
+          user_id: member.user_id,
+          is_leader: member.is_leader,
+        }))
+      return Promise.resolve({ rows, rowCount: rows.length })
+    }
+
+    if (q.startsWith('UPDATE project_members SET removed_at = NOW(), is_leader = FALSE')) {
+      const ids = params[1].map(String)
+      const members = state.projectMembers.filter(
+        (member) =>
+          member.project_id === String(params[0]) &&
+          ids.includes(member.user_id) &&
+          member.removed_at == null,
+      )
+      for (const member of members) {
+        member.removed_at = new Date()
+        member.is_leader = false
+      }
+      return Promise.resolve({ rows: [], rowCount: members.length })
+    }
+
+    if (q.startsWith('UPDATE project_members SET is_leader = (user_id = $2) WHERE project_id = $1')) {
+      const members = state.projectMembers.filter(
+        (member) =>
+          member.project_id === String(params[0]) &&
+          member.removed_at == null,
+      )
+      for (const member of members) {
+        member.is_leader = member.user_id === String(params[1])
+      }
+      return Promise.resolve({ rows: [], rowCount: members.length })
+    }
+
+    if (q.startsWith('INSERT INTO projects ( title, team_name, advisor_id, period_id, status, is_published')) {
+      const row = {
+        id: nextId(),
+        title: params[0],
+        team_name: params[1],
+        advisor_id: params[2],
+        period_id: String(params[3]),
+        status: 'draft',
+        is_published: false,
+      }
+      state.projects.push(row)
+      return Promise.resolve({ rows: [{ ...row }], rowCount: 1 })
+    }
+
+    if (q.startsWith('INSERT INTO project_members ( project_id, user_id, study_program_id, is_leader')) {
+      const row = {
+        id: nextId(),
+        project_id: String(params[0]),
+        user_id: String(params[1]),
+        study_program_id: String(params[2]),
+        is_leader: params[3] === undefined ? false : params[3],
+      }
+      state.projectMembers.push(row)
+      return Promise.resolve({ rows: [{ user_id: row.user_id, is_leader: row.is_leader }], rowCount: 1 })
+    }
+
+    if (q.startsWith('SELECT id, academic_year, is_active FROM periods ORDER BY')) {
       return Promise.resolve({ rows: [...state.periods].reverse(), rowCount: state.periods.length })
     }
 
@@ -272,7 +444,7 @@ function createWorkflowMockPool() {
       })
     }
 
-    if (q.startsWith('SELECT period_id, stage_id, name, deadline,')) {
+    if (q.startsWith('SELECT period_id, stage_id, name, description, form_fields, deadline,')) {
       return Promise.resolve({ rows: state.periodFormDeadlines, rowCount: state.periodFormDeadlines.length })
     }
 
@@ -282,12 +454,12 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows, rowCount: rows.length })
     }
 
-    if (q.startsWith('SELECT stage_id, name, deadline,') && q.includes('FROM period_form_deadlines WHERE period_id = $1 FOR UPDATE')) {
+    if (q.startsWith('SELECT stage_id, name, description, form_fields, deadline,') && q.includes('FROM period_form_deadlines WHERE period_id = $1 FOR UPDATE')) {
       const rows = state.periodFormDeadlines.filter((r) => r.period_id === String(params[0]))
       return Promise.resolve({ rows, rowCount: rows.length })
     }
 
-    if (q.startsWith('SELECT name, deadline,') && q.includes('FROM period_form_deadlines WHERE period_id = $1 AND stage_id = $2')) {
+    if (q.startsWith('SELECT name, description, form_fields, deadline,') && q.includes('FROM period_form_deadlines WHERE period_id = $1 AND stage_id = $2')) {
       const row = state.periodFormDeadlines.find(
         (r) => r.period_id === String(params[0]) && r.stage_id === String(params[1]),
       )
@@ -299,7 +471,13 @@ function createWorkflowMockPool() {
         .filter((r) => r.period_id === String(params[0]))
         .map((r) => {
           const st = state.formStages.find((s) => s.id === r.stage_id)
-          return { stage_id: r.stage_id, stage_no: st?.stage_no, name: r.name || st?.name }
+          return {
+            stage_id: r.stage_id,
+            stage_no: st?.stage_no,
+            name: r.name || st?.name,
+            description: r.description,
+            form_fields: r.form_fields,
+          }
         })
       return Promise.resolve({ rows, rowCount: rows.length })
     }
@@ -321,7 +499,47 @@ function createWorkflowMockPool() {
     }
 
     if (q.startsWith('INSERT INTO period_form_deadlines')) {
-      const [periodId, stageId, name, deadline, hardDeadline, isActive, penalty, reqDocsJson] = params
+      let periodId
+      let stageId
+      let name
+      let description
+      let formFieldsJson
+      let deadline
+      let hardDeadline
+      let isActive
+      let penalty
+      let reqDocsJson
+      if (params.length === 7) {
+        [
+          periodId,
+          stageId,
+          name,
+          description,
+          formFieldsJson,
+          penalty,
+          reqDocsJson,
+        ] = params
+        deadline = null
+        hardDeadline = null
+        isActive = true
+      } else {
+        [
+          periodId,
+          stageId,
+          name,
+          description,
+          formFieldsJson,
+          deadline,
+          hardDeadline,
+          isActive,
+          penalty,
+          reqDocsJson,
+        ] = params
+      }
+      const formFields =
+        typeof formFieldsJson === 'string'
+          ? JSON.parse(formFieldsJson)
+          : formFieldsJson
       const reqDocs = typeof reqDocsJson === 'string' ? JSON.parse(reqDocsJson) : reqDocsJson
       const existing = state.periodFormDeadlines.find(
         (r) => r.period_id === String(periodId) && r.stage_id === String(stageId),
@@ -329,6 +547,8 @@ function createWorkflowMockPool() {
       if (existing) {
         if (!q.includes('DO NOTHING')) {
           existing.name = name
+          existing.description = description
+          existing.form_fields = formFields
           existing.deadline = deadline
           existing.hard_deadline = hardDeadline
           existing.is_active = isActive
@@ -342,6 +562,8 @@ function createWorkflowMockPool() {
         period_id: String(periodId),
         stage_id: String(stageId),
         name,
+        description,
+        form_fields: formFields,
         deadline,
         hard_deadline: hardDeadline,
         is_active: isActive,
@@ -377,11 +599,23 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: [{ ...stage }], rowCount: 1 })
     }
 
-    if (q.includes('FROM project_members pm JOIN projects p ON p.id = pm.project_id WHERE pm.user_id = $1')) {
-      const pm = state.projectMembers.find((m) => m.user_id === String(params[0]))
+    if (q.includes('FROM project_members pm JOIN projects p ON p.id = pm.project_id') && q.includes('WHERE pm.user_id = $1')) {
+      const pm = state.projectMembers.find(
+        (m) => m.user_id === String(params[0]) && m.removed_at == null,
+      )
       if (!pm) return Promise.resolve({ rows: [], rowCount: 0 })
       return Promise.resolve({
-        rows: [{ member_id: pm.id, is_leader: pm.is_leader, project_id: pm.project_id }],
+        rows: [{
+          member_id: pm.id,
+          is_leader: pm.is_leader,
+          project_id: pm.project_id,
+          period_is_active: state.periods.find(
+            (period) =>
+              period.id ===
+              state.projects.find((project) => project.id === pm.project_id)
+                ?.period_id,
+          )?.is_active,
+        }],
         rowCount: 1,
       })
     }
@@ -392,7 +626,7 @@ function createWorkflowMockPool() {
       const pe = state.periods.find((item) => item.id === p.period_id) || state.periods[0]
       const a = state.users.find((u) => u.id === p.advisor_id)
       const members = state.projectMembers
-        .filter((m) => m.project_id === p.id)
+        .filter((m) => m.project_id === p.id && m.removed_at == null)
         .map((m) => {
           const u = state.users.find((usr) => usr.id === m.user_id)
           return {
@@ -421,10 +655,15 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: p ? [{ id: p.id }] : [], rowCount: p ? 1 : 0 })
     }
 
-    if (q.includes('FROM projects p LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = $2 WHERE p.id = $1')) {
+    if (q.includes('FROM projects p LEFT JOIN project_members pm ON pm.project_id = p.id')) {
       const p = state.projects.find((item) => item.id === String(params[0]))
       if (!p) return Promise.resolve({ rows: [], rowCount: 0 })
-      const pm = state.projectMembers.find((m) => m.project_id === p.id && m.user_id === String(params[1]))
+      const pm = state.projectMembers.find(
+        (m) =>
+          m.project_id === p.id &&
+          m.user_id === String(params[1]) &&
+          m.removed_at == null,
+      )
       return Promise.resolve({
         rows: [{
           id: p.id,
@@ -580,7 +819,7 @@ function createWorkflowMockPool() {
     }
 
     if (q.startsWith('INSERT INTO status_history')) {
-      state.statusHistory.push({
+      const history = {
         id: nextId(),
         stage_submission_id: String(params[0]),
         from_status: params[1],
@@ -588,8 +827,12 @@ function createWorkflowMockPool() {
         changed_by: String(params[3]),
         note: params[4] || null,
         created_at: params[5] || new Date(),
+      }
+      state.statusHistory.push(history)
+      return Promise.resolve({
+        rows: q.includes('RETURNING id') ? [{ id: history.id }] : [],
+        rowCount: 1,
       })
-      return Promise.resolve({ rows: [], rowCount: 1 })
     }
 
     if (q.startsWith('SELECT value FROM system_settings WHERE id = 1')) {
@@ -732,19 +975,26 @@ function createWorkflowMockPool() {
     }
 
     if (q.startsWith('INSERT INTO comments (')) {
-      const withStage = q.includes('stage_submission_id')
+      const columns = q.slice(0, q.indexOf(') VALUES'))
+      const withStage = columns.includes('stage_submission_id')
+      const withHistory = columns.includes('status_history_id')
+      const bodyIndex = withStage ? 3 : 2
+      const historyIndex = withHistory ? bodyIndex + 1 : null
+      const attachmentIndex = historyIndex === null ? bodyIndex + 1 : historyIndex + 1
       const row = {
         id: nextId(),
         project_id: String(params[0]),
         stage_submission_id: withStage ? String(params[1]) : null,
         user_id: String(params[withStage ? 2 : 1]),
-        body: params[withStage ? 3 : 2],
+        body: params[bodyIndex],
+        status_history_id: withHistory ? String(params[historyIndex]) : null,
         is_hidden: false,
         created_at: new Date(),
-        attachment_path: params[withStage ? 4 : 3] || null,
-        attachment_original_name: params[withStage ? 5 : 4] || null,
-        attachment_mime_type: params[withStage ? 6 : 5] || null,
-        attachment_size_bytes: params[withStage ? 7 : 6] || null,
+        attachment_path: params[attachmentIndex] || null,
+        attachment_original_name: params[attachmentIndex + 1] || null,
+        attachment_mime_type: params[attachmentIndex + 2] || null,
+        attachment_size_bytes: params[attachmentIndex + 3] || null,
+        attachment_sha256: params[attachmentIndex + 4] || null,
       }
       state.comments.push(row)
       return Promise.resolve({ rows: [row], rowCount: 1 })
@@ -905,9 +1155,13 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: active ? [active] : [], rowCount: active ? 1 : 0 })
     }
 
-    if (q === 'SELECT user_id FROM project_members WHERE project_id = $1') {
+    if (q === 'SELECT user_id FROM project_members WHERE project_id = $1 AND removed_at IS NULL') {
       const rows = state.projectMembers
-        .filter((member) => member.project_id === String(params[0]))
+        .filter(
+          (member) =>
+            member.project_id === String(params[0]) &&
+            member.removed_at == null,
+        )
         .map((member) => ({ user_id: member.user_id }))
       return Promise.resolve({ rows, rowCount: rows.length })
     }
@@ -977,9 +1231,18 @@ function createWorkflowMockPool() {
       return Promise.resolve({ rows: [row], rowCount: 1 })
     }
 
-    if (q.includes('FROM project_members pm JOIN users u ON u.id = pm.user_id WHERE pm.project_id = $1 AND u.id <> $2')) {
+    if (
+      q.includes(
+        'FROM project_members pm JOIN users u ON u.id = pm.user_id WHERE pm.project_id = $1',
+      ) &&
+      q.includes('u.id <> $2')
+    ) {
       const rows = state.projectMembers
-        .filter((m) => m.project_id === String(params[0]) && m.user_id !== String(params[1]))
+        .filter((m) =>
+          m.project_id === String(params[0]) &&
+          m.removed_at == null &&
+          m.user_id !== String(params[1]),
+        )
         .map((m) => {
           const u = state.users.find((usr) => usr.id === m.user_id)
           return { id: u.id, student_staff_id: u.student_staff_id, name: u.name, is_leader: m.is_leader }
@@ -989,7 +1252,9 @@ function createWorkflowMockPool() {
 
     if (q.includes('FROM project_members pm JOIN users u ON u.id = pm.user_id WHERE pm.project_id = $1')) {
       const rows = state.projectMembers
-        .filter((m) => m.project_id === String(params[0]))
+        .filter(
+          (m) => m.project_id === String(params[0]) && m.removed_at == null,
+        )
         .map((m) => {
           const u = state.users.find((usr) => usr.id === m.user_id)
           return { id: u.id, student_staff_id: u.student_staff_id, name: u.name, is_leader: m.is_leader }
@@ -999,9 +1264,28 @@ function createWorkflowMockPool() {
 
     if (q.startsWith('SELECT 1 FROM project_members WHERE project_id = $1 AND user_id = $2')) {
       const exists = state.projectMembers.some(
-        (m) => m.project_id === String(params[0]) && m.user_id === String(params[1]),
+        (m) =>
+          m.project_id === String(params[0]) &&
+          m.user_id === String(params[1]) &&
+          m.removed_at == null,
       )
       return Promise.resolve({ rows: exists ? [{ '?column?': 1 }] : [], rowCount: exists ? 1 : 0 })
+    }
+
+    if (q.startsWith('SELECT id FROM peer_review_responses WHERE questionnaire_id = $1')) {
+      const existing = state.peerResponses.find(
+        (response) =>
+          response.questionnaire_id === String(params[0]) &&
+          response.project_id === String(params[1]) &&
+          response.stage_no === Number(params[2]) &&
+          response.reviewer_id === String(params[3]) &&
+          response.reviewed_user_id === String(params[4]) &&
+          new Date(response.updated_at) >= new Date(params[5]),
+      )
+      return Promise.resolve({
+        rows: existing ? [{ id: existing.id }] : [],
+        rowCount: existing ? 1 : 0,
+      })
     }
 
     if (q.startsWith('SELECT id, stage_no, reviewed_user_id, scores, answers, comments, created_at, updated_at FROM peer_review_responses')) {
@@ -1025,6 +1309,9 @@ function createWorkflowMockPool() {
           r.reviewed_user_id === String(params[4]),
       )
       if (existing) {
+        if (new Date(existing.updated_at) >= new Date(params[8])) {
+          return Promise.resolve({ rows: [], rowCount: 0 })
+        }
         existing.scores = JSON.parse(params[5])
         existing.answers = JSON.parse(params[6])
         existing.comments = params[7]
@@ -1150,6 +1437,23 @@ async function advisorCommentReq(submissionId, userId, body, file = null) {
   return { status: res.status, headers: res.headers, body: text ? JSON.parse(text) : null }
 }
 
+async function advisorReviewReq(submissionId, userId, action, note, file = null) {
+  const form = new FormData()
+  if (note) form.append('note', note)
+  if (file) form.append('file', new Blob([file.bytes], { type: file.type }), file.name)
+  const target = action === 'request_revision' ? 'request-revision' : action
+  const res = await fetch(
+    `${baseUrl}/advisor/stages/${submissionId}/${target}`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${sign(userId)}` },
+      body: form,
+    },
+  )
+  const text = await res.text()
+  return { status: res.status, body: text ? JSON.parse(text) : null }
+}
+
 test('student downloads the matching DOCX template for each form', async () => {
   for (const stageNo of [1, 2, 3, 4, 5]) {
     const response = await fetch(
@@ -1200,6 +1504,75 @@ test('advisor comments accept an image attachment and authorized members can vie
     recursive: true,
     force: true,
   })
+})
+
+test('advisor can attach an image to revision and approval decisions', async () => {
+  const submission = {
+    id: '901',
+    project_id: '20',
+    stage_id: '1',
+    status: 'submitted',
+    submitted_at: new Date().toISOString(),
+  }
+  pool.state.stageSubmissions.push(submission)
+  const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+  const revision = await advisorReviewReq(
+    submission.id,
+    '2',
+    'request_revision',
+    'Please revise the diagram.',
+    { name: 'revision.png', type: 'image/png', bytes: png },
+  )
+  assert.equal(revision.status, 200, JSON.stringify(revision.body))
+  const revisionHistory = pool.state.statusHistory.find(
+    (item) => item.stage_submission_id === submission.id,
+  )
+  const revisionAttachment = pool.state.comments.find(
+    (item) => item.status_history_id === revisionHistory.id,
+  )
+  assert.equal(revisionAttachment.attachment_original_name, 'revision.png')
+  assert.equal(revisionHistory.note, 'Please revise the diagram.')
+
+  submission.status = 'submitted'
+  const approval = await advisorReviewReq(
+    submission.id,
+    '2',
+    'approve',
+    'Approved with the attached figure.',
+    { name: 'approval.png', type: 'image/png', bytes: png },
+  )
+  assert.equal(approval.status, 200)
+  const approvalHistory = pool.state.statusHistory.find(
+    (item) =>
+      item.stage_submission_id === submission.id &&
+      item.to_status === 'approved',
+  )
+  const approvalAttachment = pool.state.comments.find(
+    (item) => item.status_history_id === approvalHistory.id,
+  )
+  assert.equal(approvalHistory.to_status, 'approved')
+  assert.equal(approvalAttachment.attachment_original_name, 'approval.png')
+  const memberDownload = await fetch(
+    `${baseUrl}/advisor/comments/${approvalAttachment.id}/file`,
+    { headers: { Authorization: `Bearer ${sign('7')}` } },
+  )
+  assert.equal(memberDownload.status, 200)
+  assert.equal(memberDownload.headers.get('content-type'), 'image/png')
+  assert.deepEqual(Buffer.from(await memberDownload.arrayBuffer()), png)
+
+  await fs.rm(path.join(tempUploadDir, 'comment-attachments'), {
+    recursive: true,
+    force: true,
+  })
+  pool.state.stageSubmissions = pool.state.stageSubmissions.filter(
+    (item) => item.id !== submission.id,
+  )
+  pool.state.statusHistory = pool.state.statusHistory.filter(
+    (item) => item.stage_submission_id !== submission.id,
+  )
+  pool.state.comments = pool.state.comments.filter(
+    (item) => item.stage_submission_id !== submission.id,
+  )
 })
 
 test('admin configures per-period form deadlines and student sees their period deadlines', async () => {
@@ -1552,6 +1925,24 @@ test('peer review questionnaire supports rating + essay questions and hides raw 
   assert.equal(pr.status, 201)
   assert.equal(pr.body.data.answers.feedback, 'Great teamwork and clean PRs')
 
+  const resubmitted = await jsonReq(
+    'POST',
+    '/student/peer-review',
+    {
+      reviewed_user_id: '5',
+      stage_no: 1,
+      scores: { contribution: 1 },
+      answers: { feedback: 'Changed response', communication: 'no' },
+      comments: 'Attempt to update',
+    },
+    '4',
+  )
+  assert.equal(resubmitted.status, 409)
+  assert.equal(
+    resubmitted.body.error.code,
+    'PEER_REVIEW_ALREADY_SUBMITTED',
+  )
+
   // Unassigned staff sees numeric summary ONLY (no raw responses/essay answers)
   const staffView = await jsonReq('GET', '/advisor/groups/10/peer-review', undefined, '3')
   assert.equal(staffView.status, 200)
@@ -1649,6 +2040,15 @@ test('admin adds Form 6 with Group Report and Individual Report on one period wi
     {
       stage_no: 6,
       name: 'Form 6 — Final Reports',
+      description: 'Final report details configured for this period.',
+      form_fields: [
+        {
+          key: 'group_summary',
+          label: 'Group summary',
+          type: 'long_text',
+          required: false,
+        },
+      ],
       deadline: '2032-08-01T10:00:00+07:00',
       is_active: true,
       late_penalty_percent: 5,
@@ -1659,6 +2059,11 @@ test('admin adds Form 6 with Group Report and Individual Report on one period wi
   assert.equal(createdForm6.status, 201)
   assert.equal(createdForm6.body.data.stage_no, 6)
   assert.equal(createdForm6.body.data.name, 'Form 6 — Final Reports')
+  assert.equal(
+    createdForm6.body.data.description,
+    'Final report details configured for this period.',
+  )
+  assert.equal(createdForm6.body.data.form_fields[0].key, 'group_summary')
   assert.deepEqual(createdForm6.body.data.required_documents, [
     'group_report',
     'individual_report',
@@ -1683,12 +2088,35 @@ test('admin adds Form 6 with Group Report and Individual Report on one period wi
     '/admin/periods/2/forms/5',
     {
       name: 'Form 5 — Poster & Defense',
+      description: 'A period-specific final-project form.',
+      form_fields: [
+        {
+          key: 'github_url',
+          label: 'GitHub repository',
+          type: 'url',
+          required: true,
+        },
+        {
+          key: 'client_feedback',
+          label: 'Client feedback',
+          type: 'long_text',
+          required: true,
+        },
+      ],
       required_documents: ['poster'],
     },
     '1',
   )
   assert.equal(updatedP2Form5.status, 200)
   assert.equal(updatedP2Form5.body.data.name, 'Form 5 — Poster & Defense')
+  assert.equal(
+    updatedP2Form5.body.data.description,
+    'A period-specific final-project form.',
+  )
+  assert.deepEqual(
+    updatedP2Form5.body.data.form_fields.map((field) => field.key),
+    ['github_url', 'client_feedback'],
+  )
   assert.deepEqual(updatedP2Form5.body.data.required_documents, ['poster'])
 
   // Verify Period 1 (2025/2026) is completely unaffected by Period 2 changes
@@ -1697,6 +2125,15 @@ test('admin adds Form 6 with Group Report and Individual Report on one period wi
   assert.equal(p1Forms.body.data.stages.length, 5)
   assert.equal(p1Forms.body.data.stages[4].name, 'Form 5')
   assert.equal(p1Forms.body.data.stages[4].required_documents.length, 10)
+  assert.notEqual(
+    p1Forms.body.data.stages[4].description,
+    'A period-specific final-project form.',
+  )
+  assert.ok(
+    p1Forms.body.data.stages[4].form_fields.some(
+      (field) => field.key === 'github_url',
+    ),
+  )
 
   const p1StudentStages = await jsonReq('GET', '/student/project/stages', undefined, '4')
   assert.equal(p1StudentStages.status, 200)
@@ -1720,8 +2157,24 @@ test('admin adds Form 6 with Group Report and Individual Report on one period wi
   assert.equal(p2StudentStages.status, 200)
   assert.equal(p2StudentStages.body.data.stages.length, 6)
   assert.equal(p2StudentStages.body.data.stages[4].name, 'Form 5 — Poster & Defense')
+  assert.equal(
+    p2StudentStages.body.data.stages[4].description,
+    'A period-specific final-project form.',
+  )
+  assert.deepEqual(
+    p2StudentStages.body.data.stages[4].form_fields.map((field) => field.key),
+    ['github_url', 'client_feedback'],
+  )
   assert.deepEqual(p2StudentStages.body.data.stages[4].required_documents, ['poster'])
   assert.equal(p2StudentStages.body.data.stages[5].name, 'Form 6 — Final Reports')
+  assert.equal(
+    p2StudentStages.body.data.stages[5].description,
+    'Final report details configured for this period.',
+  )
+  assert.deepEqual(
+    p2StudentStages.body.data.stages[5].form_fields.map((field) => field.key),
+    ['group_summary'],
+  )
   assert.deepEqual(p2StudentStages.body.data.stages[5].required_documents, [
     'group_report',
     'individual_report',
@@ -1772,14 +2225,19 @@ test('admin adds Form 6 with Group Report and Individual Report on one period wi
 
   for (let n = 1; n <= 5; n += 1) {
     if (n === 5) {
-      // Period 2 Form 5 only requires 'poster' + mandatory GitHub link
+      // Period 2 Form 5 requires the poster and its configured required fields.
       assert.equal((await uploadReq(5, '7', 'poster.pdf', validPdf, { doc_type: 'poster' })).status, 201)
       assert.equal(
         (
           await jsonReq(
             'PUT',
             '/student/stages/5',
-            { github_url: 'https://github.com/capstone-submission/beta-repo' },
+            {
+              data: {
+                github_url: 'https://github.com/capstone-submission/beta-repo',
+                client_feedback: 'The client confirmed the final result.',
+              },
+            },
             '7',
           )
         ).status,
@@ -2252,4 +2710,218 @@ test('admin Batas file supports full CRUD and connects custom document types to 
   )
   assert.equal(blockedByDocs.status, 409)
   assert.equal(blockedByDocs.body.error.code, 'DOCUMENT_TYPE_IN_USE')
+})
+
+test('admin creates project-groups, assigns students, and prevents duplicate period assignments', async () => {
+  const candidates = await jsonReq(
+    'GET',
+    '/admin/groups/candidates?period_id=1',
+    undefined,
+    '1',
+  )
+  assert.equal(candidates.status, 200)
+  assert.ok(candidates.body.data.some((student) => student.id === '6'))
+
+  const invalidLeader = await jsonReq(
+    'POST',
+    '/admin/groups',
+    {
+      title: 'New Capstone',
+      team_name: 'Team New',
+      period_id: '1',
+      student_ids: ['6'],
+      leader_id: '7',
+    },
+    '1',
+  )
+  assert.equal(invalidLeader.status, 400)
+  assert.equal(invalidLeader.body.error.code, 'VALIDATION_ERROR')
+
+  const created = await jsonReq(
+    'POST',
+    '/admin/groups',
+    {
+      title: 'New Capstone',
+      team_name: 'Team New',
+      period_id: '1',
+      student_ids: ['6'],
+      leader_id: '6',
+    },
+    '1',
+  )
+  assert.equal(created.status, 201)
+  assert.equal(created.body.data.status, 'draft')
+  assert.deepEqual(created.body.data.members, [
+    { user_id: '6', is_leader: true },
+  ])
+
+  const emptyGroup = await jsonReq(
+    'POST',
+    '/admin/groups',
+    {
+      title: 'Unassigned Capstone',
+      team_name: 'Team Waiting',
+      period_id: '1',
+      student_ids: [],
+      leader_id: null,
+    },
+    '1',
+  )
+  assert.equal(emptyGroup.status, 201)
+  assert.deepEqual(emptyGroup.body.data.members, [])
+
+  const assignedFromEmptyGroup = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { student_ids: ['7'] },
+    '1',
+  )
+  assert.equal(assignedFromEmptyGroup.status, 201)
+  assert.deepEqual(assignedFromEmptyGroup.body.data.members, [
+    { user_id: '7', is_leader: true },
+  ])
+
+  const invalidMemberLeader = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { student_ids: ['8'], leader_id: '9' },
+    '1',
+  )
+  assert.equal(invalidMemberLeader.status, 400)
+  assert.equal(invalidMemberLeader.body.error.code, 'INVALID_GROUP_LEADER')
+
+  const addedMember = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { student_ids: ['8'] },
+    '1',
+  )
+  assert.equal(addedMember.status, 201)
+  assert.deepEqual(addedMember.body.data.members, [
+    { user_id: '8', is_leader: false },
+  ])
+  assert.equal(
+    pool.state.projectMembers.find(
+      (member) =>
+        member.project_id === emptyGroup.body.data.id &&
+        member.user_id === '7',
+    ).is_leader,
+    true,
+  )
+
+  const changedExistingLeader = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { student_ids: [], leader_id: '8' },
+    '1',
+  )
+  assert.equal(changedExistingLeader.status, 201)
+  assert.deepEqual(changedExistingLeader.body.data.members, [])
+  assert.equal(
+    pool.state.projectMembers.find(
+      (member) =>
+        member.project_id === emptyGroup.body.data.id &&
+        member.user_id === '7',
+    ).is_leader,
+    false,
+  )
+  assert.equal(
+    pool.state.projectMembers.find(
+      (member) =>
+        member.project_id === emptyGroup.body.data.id &&
+        member.user_id === '8',
+    ).is_leader,
+    true,
+  )
+
+  const changedLeader = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { student_ids: ['11'], leader_id: '11' },
+    '1',
+  )
+  assert.equal(changedLeader.status, 201)
+  assert.deepEqual(changedLeader.body.data.members, [
+    { user_id: '11', is_leader: true },
+  ])
+
+  const missingReplacementLeader = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { remove_student_ids: ['11'] },
+    '1',
+  )
+  assert.equal(missingReplacementLeader.status, 400)
+  assert.equal(
+    missingReplacementLeader.body.error.code,
+    'GROUP_LEADER_REQUIRED',
+  )
+
+  const invalidUnassignment = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { remove_student_ids: ['9'] },
+    '1',
+  )
+  assert.equal(invalidUnassignment.status, 400)
+  assert.equal(invalidUnassignment.body.error.code, 'INVALID_GROUP_MEMBERS')
+
+  const unassignedMember = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { remove_student_ids: ['7'], leader_id: '11' },
+    '1',
+  )
+  assert.equal(unassignedMember.status, 201)
+  assert.deepEqual(unassignedMember.body.data.removed_user_ids, ['7'])
+
+  const unassignedLeader = await jsonReq(
+    'POST',
+    `/admin/groups/${emptyGroup.body.data.id}/members`,
+    { remove_student_ids: ['11'], leader_id: '8' },
+    '1',
+  )
+  assert.equal(unassignedLeader.status, 201)
+  assert.equal(unassignedLeader.body.data.leader_id, '8')
+
+  const emptyGroupMembers = pool.state.projectMembers.filter(
+    (member) =>
+      member.project_id === emptyGroup.body.data.id && member.removed_at == null,
+  )
+  const archivedGroupMembers = pool.state.projectMembers.filter(
+    (member) =>
+      member.project_id === emptyGroup.body.data.id && member.removed_at != null,
+  )
+  assert.deepEqual(
+    emptyGroupMembers.map((member) => member.user_id).sort(),
+    ['8'],
+  )
+  assert.deepEqual(
+    archivedGroupMembers.map((member) => member.user_id).sort(),
+    ['11', '7'],
+  )
+  assert.equal(
+    emptyGroupMembers.find((member) => member.user_id === '8').is_leader,
+    true,
+  )
+
+  const reassignment = await jsonReq(
+    'POST',
+    '/admin/groups/10/members',
+    { student_ids: ['6'] },
+    '1',
+  )
+  assert.equal(reassignment.status, 409)
+  assert.equal(reassignment.body.error.code, 'STUDENT_ALREADY_ASSIGNED')
+
+  const remaining = await jsonReq(
+    'GET',
+    '/admin/groups/candidates?period_id=1',
+    undefined,
+    '1',
+  )
+  assert.equal(remaining.status, 200)
+  assert.equal(remaining.body.data.some((student) => student.id === '6'), false)
+  assert.equal(remaining.body.data.some((student) => student.id === '7'), true)
+  assert.equal(remaining.body.data.some((student) => student.id === '11'), true)
 })

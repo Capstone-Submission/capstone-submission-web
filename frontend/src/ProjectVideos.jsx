@@ -13,7 +13,7 @@ export default function ProjectVideos({ project }) {
   if (!youtubeUrl && !form4VideoUrl && !githubUrl) return null
 
   return (
-    <ul className="project-videos" aria-label="Tautan proyek">
+    <ul className="project-videos" aria-label="Project links">
       {youtubeUrl && <li><a href={youtubeUrl}>Video YouTube</a></li>}
       {form4VideoUrl && <li><a href={form4VideoUrl}>Video Form 4</a></li>}
       {githubUrl && (

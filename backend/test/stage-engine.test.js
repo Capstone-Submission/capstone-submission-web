@@ -136,6 +136,10 @@ before(async () => {
   await setup.query(`CREATE SCHEMA ${schema}`)
   await migrate(pool)
   samples = await seed(pool)
+  await pool.query('UPDATE periods SET is_active = FALSE')
+  await pool.query('UPDATE periods SET is_active = TRUE WHERE id = $1', [
+    samples.periods[0],
+  ])
 
   const app = express()
   const view = requireProjectAccess(pool, secret, 'view')

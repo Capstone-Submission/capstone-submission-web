@@ -143,7 +143,7 @@ export async function loadPeerReviewGateStates(
       ? await getActiveQuestionnaire(db)
       : activeQuestionnaire
   const membersRes = await db.query(
-    'SELECT user_id FROM project_members WHERE project_id = $1',
+    'SELECT user_id FROM project_members WHERE project_id = $1 AND removed_at IS NULL',
     [projectId],
   )
   const memberIds = membersRes.rows.map((row) => String(row.user_id))
@@ -227,7 +227,7 @@ export async function loadStudentPeerReviewState(
     `SELECT u.id, u.student_staff_id, u.name, pm.is_leader
     FROM project_members pm
     JOIN users u ON u.id = pm.user_id
-    WHERE pm.project_id = $1 AND u.id <> $2
+    WHERE pm.project_id = $1 AND pm.removed_at IS NULL AND u.id <> $2
     ORDER BY pm.is_leader DESC, u.name`,
     [projectId, studentId],
   )
@@ -357,7 +357,7 @@ export async function submitStudentPeerReview(
     }
 
     const memberRes = await client.query(
-      'SELECT 1 FROM project_members WHERE project_id = $1 AND user_id = $2',
+      'SELECT 1 FROM project_members WHERE project_id = $1 AND user_id = $2 AND removed_at IS NULL',
       [projectId, input.reviewed_user_id],
     )
     if (!memberRes.rowCount) {
@@ -365,6 +365,28 @@ export async function submitStudentPeerReview(
         400,
         'INVALID_REVIEW_TARGET',
         'The reviewed user is not a member of your group.',
+      )
+    }
+
+    const existingResponse = await client.query(
+      `SELECT id FROM peer_review_responses
+      WHERE questionnaire_id = $1 AND project_id = $2 AND stage_no = $3
+        AND reviewer_id = $4 AND reviewed_user_id = $5 AND updated_at >= $6
+      LIMIT 1`,
+      [
+        questionnaire.id,
+        projectId,
+        input.stage_no,
+        studentId,
+        input.reviewed_user_id,
+        questionnaire.updated_at,
+      ],
+    )
+    if (existingResponse.rowCount) {
+      throw new HttpError(
+        409,
+        'PEER_REVIEW_ALREADY_SUBMITTED',
+        'This peer review has already been submitted and cannot be changed.',
       )
     }
 
@@ -468,6 +490,7 @@ export async function submitStudentPeerReview(
         answers = EXCLUDED.answers,
         comments = EXCLUDED.comments,
         updated_at = NOW()
+      WHERE peer_review_responses.updated_at < $9
       RETURNING id, questionnaire_id, project_id, stage_no, reviewer_id,
         reviewed_user_id, scores, answers, comments, created_at, updated_at`,
       [
@@ -479,8 +502,16 @@ export async function submitStudentPeerReview(
         JSON.stringify(cleanScores),
         JSON.stringify(cleanAnswers),
         input.comments,
+        questionnaire.updated_at,
       ],
     )
+    if (!rows[0]) {
+      throw new HttpError(
+        409,
+        'PEER_REVIEW_ALREADY_SUBMITTED',
+        'This peer review has already been submitted and cannot be changed.',
+      )
+    }
 
     await audit(
       client,
@@ -511,7 +542,7 @@ export async function loadGroupPeerReviewSummary(
     `SELECT u.id, u.student_staff_id, u.name, pm.is_leader
     FROM project_members pm
     JOIN users u ON u.id = pm.user_id
-    WHERE pm.project_id = $1
+    WHERE pm.project_id = $1 AND pm.removed_at IS NULL
     ORDER BY pm.is_leader DESC, u.name`,
     [projectId],
   )

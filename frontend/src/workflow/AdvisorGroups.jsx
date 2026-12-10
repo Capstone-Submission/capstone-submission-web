@@ -27,13 +27,13 @@ export default function AdvisorGroups() {
   }
   return (
     <div className="wf-page">
-      <title>Kelompok Capstone | President University</title>
+      <title>Capstone Groups | President University</title>
       <header className="wf-heading">
         <p className="wf-eyebrow">Capstone review · Advisor</p>
-        <h1>Kelompok capstone</h1>
-        <p>Pantau pengumpulan dan review lima form setiap kelompok.</p>
+        <h1>Capstone Groups</h1>
+        <p>Track submissions and reviews for each group's forms.</p>
       </header>
-      <div className="wf-navigation" role="group" aria-label="Lingkup kelompok">
+      <div className="wf-navigation" role="group" aria-label="Group scope">
         <button
           type="button"
           aria-pressed={filters.scope === 'mine'}
@@ -41,7 +41,7 @@ export default function AdvisorGroups() {
             setFilters((previous) => ({ ...previous, scope: 'mine', page: 1 }))
           }
         >
-          Bimbingan saya
+          My advisees
         </button>
         <button
           type="button"
@@ -50,16 +50,16 @@ export default function AdvisorGroups() {
             setFilters((previous) => ({ ...previous, scope: 'all', page: 1 }))
           }
         >
-          Semua kelompok
+          All groups
         </button>
       </div>
       <form className="wf-filters wf-form" onSubmit={search}>
         <label>
-          Cari kelompok atau proyek
+          Search groups or projects
           <input
             name="keyword"
             type="search"
-            placeholder="Judul proyek atau nama tim"
+            placeholder="Project title or team name"
             defaultValue={filters.keyword}
             maxLength={255}
           />
@@ -67,7 +67,7 @@ export default function AdvisorGroups() {
         <label>
           Status
           <select name="status" defaultValue="">
-            <option value="">Semua status</option>
+            <option value="">All statuses</option>
             {Object.entries(statusLabels)
               .filter(([key]) => key !== 'not_started')
               .map(([value, label]) => (
@@ -78,23 +78,23 @@ export default function AdvisorGroups() {
           </select>
         </label>
         <button className="wf-button wf-primary" type="submit">
-          Tampilkan
+          Apply
         </button>
       </form>
       {groups.loading ? (
-        <p role="status">Memuat kelompok…</p>
+        <p role="status">Loading groups…</p>
       ) : groups.error ? (
         <Feedback error={groups.error} retry={groups.reload} />
       ) : (
         <>
           <p className="wf-result-count">
-            {groups.payload.pagination.total} kelompok
-            {filters.scope === 'mine' ? ' dalam bimbinganmu' : ''}
+            {groups.payload.pagination.total} groups
+            {filters.scope === 'mine' ? ' assigned to you' : ''}
           </p>
           {!groups.payload.data.length ? (
             <section className="wf-panel">
-              <h2>Belum ada kelompok yang sesuai</h2>
-              <p>Coba kata kunci lain atau tampilkan semua kelompok.</p>
+              <h2>No matching groups</h2>
+              <p>Try another search term or view all groups.</p>
             </section>
           ) : (
             <div className="wf-group-list">
@@ -103,7 +103,7 @@ export default function AdvisorGroups() {
                   <div className="wf-group-card-main">
                     <header className="wf-group-card-header">
                     <p className="wf-eyebrow">
-                      {group.team_name || 'Tim capstone'} ·{' '}
+                      {group.team_name || 'Capstone team'} ·{' '}
                       {group.period.academic_year}
                     </p>
                     <h2>
@@ -114,7 +114,7 @@ export default function AdvisorGroups() {
                     </header>
                     <dl className="wf-group-people">
                       <div>
-                        <dt>Mahasiswa</dt>
+                        <dt>Students</dt>
                         <dd className="wf-group-students">
                           {group.members.map((member) => (
                             <span key={member.id}>{member.name}</span>
@@ -123,9 +123,9 @@ export default function AdvisorGroups() {
                       </div>
                       <div>
                         <dt>Advisor</dt>
-                        <dd>{group.advisor?.name || 'Belum ditentukan'}</dd>
+                        <dd>{group.advisor?.name || 'Not assigned'}</dd>
                         {!group.is_assigned_advisor && (
-                          <span className="wf-group-access">Akses baca</span>
+                          <span className="wf-group-access">Read-only access</span>
                         )}
                       </div>
                     </dl>
@@ -134,7 +134,7 @@ export default function AdvisorGroups() {
                     <Status value={advisorGroupStatus(group)} />
                     <ol
                       className="wf-mini-stages"
-                      aria-label="Status lima form"
+                      aria-label="Form statuses"
                     >
                       {group.stages.map((stage) => (
                         <li
@@ -155,8 +155,8 @@ export default function AdvisorGroups() {
                       to={`/advisor/groups/${group.id}`}
                     >
                       {group.is_assigned_advisor
-                        ? 'Buka review'
-                        : 'Lihat proyek'}
+                        ? 'Open review'
+                        : 'View project'}
                     </Link>
                   </div>
                 </article>
@@ -164,7 +164,7 @@ export default function AdvisorGroups() {
             </div>
           )}
           {groups.payload.pagination.pages > 1 && (
-            <nav className="wf-pagination" aria-label="Halaman kelompok">
+            <nav className="wf-pagination" aria-label="Group pagination">
               <button
                 type="button"
                 disabled={filters.page <= 1}
@@ -175,7 +175,7 @@ export default function AdvisorGroups() {
                   }))
                 }
               >
-                Sebelumnya
+                Previous
               </button>
               <span>
                 {filters.page} / {groups.payload.pagination.pages}
@@ -190,7 +190,7 @@ export default function AdvisorGroups() {
                   }))
                 }
               >
-                Berikutnya
+                Next
               </button>
             </nav>
           )}

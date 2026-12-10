@@ -2,8 +2,8 @@ const WIB_OFFSET_MS = 7 * 60 * 60 * 1000
 const DAY_MS = 24 * 60 * 60 * 1000
 
 export function formatWibDate(isoValue) {
-  if (!isoValue) return 'Belum ditentukan'
-  const formatted = new Intl.DateTimeFormat('id-ID', {
+  if (!isoValue) return 'Not set'
+  const formatted = new Intl.DateTimeFormat('en-US', {
     dateStyle: 'medium',
     timeStyle: 'short',
     timeZone: 'Asia/Jakarta',

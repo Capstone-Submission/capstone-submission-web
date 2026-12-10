@@ -32,7 +32,7 @@ const projectSummarySql = `
       FROM project_members pm
       JOIN users u ON u.id = pm.user_id
       LEFT JOIN study_programs sp ON sp.id = pm.study_program_id
-      WHERE pm.project_id = p.id
+      WHERE pm.project_id = p.id AND pm.removed_at IS NULL
     ), '[]'::jsonb) AS members
   FROM projects p
   JOIN periods pe ON pe.id = p.period_id
@@ -104,7 +104,7 @@ export async function loadProjectWorkflowDetail(
     [projectId],
   )
   const commentsResult = await db.query(
-    `SELECT c.id, c.stage_submission_id, c.user_id, u.name AS author_name,
+    `SELECT c.id, c.stage_submission_id, c.status_history_id, c.user_id, u.name AS author_name,
       u.role AS author_role, c.body, c.is_hidden, c.created_at,
       c.attachment_path, c.attachment_original_name, c.attachment_mime_type,
       c.attachment_size_bytes
@@ -216,6 +216,7 @@ export async function listProjectGroups(
     keyword = '',
     page = 1,
     limit = 20,
+    activePeriodOnly = false,
     now = new Date(),
   } = {},
 ) {
@@ -228,6 +229,11 @@ export async function listProjectGroups(
 
   if (advisorId) conditions.push(`p.advisor_id = ${add(advisorId)}`)
   if (periodId) conditions.push(`p.period_id = ${add(periodId)}`)
+  if (activePeriodOnly) {
+    conditions.push(
+      'EXISTS (SELECT 1 FROM periods active_period WHERE active_period.id = p.period_id AND active_period.is_active)',
+    )
+  }
   if (status) conditions.push(`p.status = ${add(status)}`)
   if (keyword.trim()) {
     const pattern = add(`%${keyword.trim().replace(/[\\%_]/g, '\\$&')}%`)
@@ -262,7 +268,7 @@ export async function listProjectGroups(
           'is_leader', pm.is_leader
         ) ORDER BY pm.is_leader DESC, u.name)
         FROM project_members pm JOIN users u ON u.id = pm.user_id
-        WHERE pm.project_id = p.id
+        WHERE pm.project_id = p.id AND pm.removed_at IS NULL
       ), '[]'::jsonb) AS members
     FROM projects p
     JOIN periods pe ON pe.id = p.period_id

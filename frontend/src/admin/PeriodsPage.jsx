@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { adminRequest } from './api.js'
 import useApiResource from '../useApiResource.js'
 import {
@@ -16,11 +17,11 @@ import {
 } from './wib.js'
 
 const DEFAULT_DOCUMENT_TYPES = [
-  { key: 'form_pdf', label: 'Dokumen PDF Form (Umum)', scope: 'general' },
+  { key: 'form_pdf', label: 'Generic form PDF', scope: 'general' },
   { key: 'group_report', label: 'Group Report', scope: 'group' },
   {
     key: 'individual_report',
-    label: 'Individual Report (per anggota)',
+    label: 'Individual Report (per member)',
     scope: 'per_member',
   },
   { key: 'defense_clearance', label: 'Defense Clearance', scope: 'group' },
@@ -41,15 +42,89 @@ const FINAL_DOCUMENT_KEYS = DEFAULT_DOCUMENT_TYPES.filter(
   (item) => item.key !== 'form_pdf',
 ).map((item) => item.key)
 
-function summarizeRequiredDocs(requiredDocs, docTypes) {
-  const list = Array.isArray(requiredDocs) ? requiredDocs : []
-  if (list.length === 0) return 'Tanpa dokumen wajib'
-  if (list.length === 1 && list[0] === 'form_pdf') return 'PDF Form'
-  const labelMap = Object.fromEntries(docTypes.map((d) => [d.key, d.label]))
-  if (list.length <= 2) {
-    return list.map((key) => labelMap[key] || key).join(', ')
+const FORM_FIELD_TYPES = [
+  ['short_text', 'Short text'],
+  ['long_text', 'Long text'],
+  ['url', 'URL'],
+  ['number', 'Number'],
+  ['date', 'Date'],
+  ['checkbox', 'Checkbox (yes/no)'],
+  ['multiple_choice', 'Multiple choice (checkboxes)'],
+]
+
+function defaultFormFields(stageNo) {
+  const notes = {
+    key: 'summary',
+    label: 'Form notes',
+    type: 'long_text',
+    required: false,
+    placeholder: 'Summarize the document or project progress.',
+    options: [],
   }
-  return `${list.length} dokumen wajib`
+  if (Number(stageNo) === 1) {
+    return [
+      {
+        key: 'team_name',
+        label: 'Team name',
+        type: 'short_text',
+        required: true,
+        placeholder: '',
+        options: [],
+      },
+      {
+        key: 'overview',
+        label: 'Project overview',
+        type: 'long_text',
+        required: true,
+        placeholder: '',
+        options: [],
+      },
+      notes,
+    ]
+  }
+  if (Number(stageNo) === 4) {
+    return [
+      notes,
+      {
+        key: 'form4_video_url',
+        label: 'Form 4 video URL',
+        type: 'url',
+        required: false,
+        placeholder: 'https://',
+        options: [],
+      },
+      {
+        key: 'youtube_url',
+        label: 'YouTube URL',
+        type: 'url',
+        required: false,
+        placeholder: 'https://www.youtube.com/',
+        options: [],
+      },
+    ]
+  }
+  if (Number(stageNo) === 5) {
+    return [
+      notes,
+      {
+        key: 'github_url',
+        label: 'GitHub / Source Code URL',
+        type: 'url',
+        required: true,
+        placeholder: 'https://github.com/',
+        options: [],
+      },
+    ]
+  }
+  return [notes]
+}
+
+function formatStageName(stage) {
+  const name = String(stage.name || '').trim()
+  const title = name
+    .replace(new RegExp(`^Form\\s*${stage.stage_no}\\s*[:\\-–—]?\\s*`, 'i'), '')
+    .trim()
+  return title ? `Form ${stage.stage_no}: ${title}` : `Form ${stage.stage_no}`
 }
 
 function PeriodEditorModal({ record, onClose, onSaved }) {
@@ -69,7 +144,7 @@ function PeriodEditorModal({ record, onClose, onSaved }) {
         method: record.id ? 'PATCH' : 'POST',
         body,
       })
-      onSaved('Data periode tersimpan.')
+      onSaved('Academic period saved.')
     } catch (failure) {
       setError(failure)
     } finally {
@@ -79,14 +154,14 @@ function PeriodEditorModal({ record, onClose, onSaved }) {
 
   return (
     <Modal
-      title={record.id ? 'Ubah tahun ajaran' : 'Tambah tahun ajaran'}
+      title={record.id ? 'Edit academic year' : 'Add academic year'}
       busy={busy}
       onClose={onClose}
     >
       <form className="admin-form" onSubmit={submit}>
         <Notice error={error} />
         <div>
-          <label htmlFor="period-year">Tahun ajaran</label>
+          <label htmlFor="period-year">Academic year</label>
           <input
             id="period-year"
             name="academic_year"
@@ -112,7 +187,7 @@ function DeletePeriodModal({ record, onClose, onSaved }) {
     setError(null)
     try {
       await adminRequest(`/admin/periods/${record.id}`, { method: 'DELETE' })
-      onSaved('Periode dihapus.')
+      onSaved('Academic period deleted.')
     } catch (failure) {
       setError(failure)
     } finally {
@@ -121,14 +196,14 @@ function DeletePeriodModal({ record, onClose, onSaved }) {
   }
 
   return (
-    <Modal title="Hapus periode" busy={busy} onClose={onClose}>
+    <Modal title="Delete academic period" busy={busy} onClose={onClose}>
       <form className="admin-form" onSubmit={submit}>
         <p>{record.academic_year}</p>
         <p className="admin-help">
-          Periode dapat dihapus jika belum digunakan oleh proyek mana pun.
+          This period can be deleted only if no projects are using it.
         </p>
         <Notice error={error} />
-        <FormActions busy={busy} onCancel={onClose} label="Hapus periode" />
+        <FormActions busy={busy} onCancel={onClose} label="Delete period" />
       </form>
     </Modal>
   )
@@ -142,6 +217,13 @@ function toEditableStageRow(stage) {
     stage_id: stage.stage_id || null,
     stage_no: Number(stage.stage_no),
     name: stage.name || `Form ${stage.stage_no}`,
+    description: stage.description || '',
+    formFields: Array.isArray(stage.form_fields)
+      ? stage.form_fields.map((field) => ({
+          ...field,
+          options: Array.isArray(field.options) ? [...field.options] : [],
+        }))
+      : defaultFormFields(stage.stage_no),
     deadlineInput,
     hardDeadlineInput,
     hardDeadlineTouched: Boolean(stage.hard_deadline_is_custom),
@@ -157,12 +239,25 @@ function toEditableStageRow(stage) {
   }
 }
 
-function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
+function PeriodFormsEditor({ period, allPeriods, docTypes, onClose }) {
   const [rows, setRows] = useState(() =>
     (period.stages || []).map(toEditableStageRow),
   )
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
+  const [savedRows, setSavedRows] = useState(() =>
+    Object.fromEntries(
+      (period.stages || []).map((stage) => {
+        const row = toEditableStageRow(stage)
+        return [row.stage_no, row]
+      }),
+    ),
+  )
+  const [savingStageNo, setSavingStageNo] = useState(null)
+  const [deletingStageNo, setDeletingStageNo] = useState(null)
+  const [deleteConfirmationStageNo, setDeleteConfirmationStageNo] =
+    useState(null)
+  const [rowErrors, setRowErrors] = useState({})
+  const [rowMessages, setRowMessages] = useState({})
+  const isBusy = savingStageNo !== null || deletingStageNo !== null
 
   const otherPeriods = allPeriods.filter((item) => item.id !== period.id)
   const nextStageNo = rows.length
@@ -253,6 +348,8 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
         stage_id: null,
         stage_no: nextStageNo,
         name: isForm6 ? 'Form 6 — Final Reports' : `Form ${nextStageNo}`,
+        description: '',
+        formFields: defaultFormFields(nextStageNo),
         deadlineInput: '',
         hardDeadlineInput: '',
         hardDeadlineTouched: false,
@@ -269,108 +366,275 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
     setRows((previous) => previous.filter((_, idx) => idx !== index))
   }
 
+  function hasUnsavedChanges(row) {
+    const saved = savedRows[row.stage_no]
+    return !saved || JSON.stringify(row) !== JSON.stringify(saved)
+  }
+
+  function cancelRow(index) {
+    const row = rows[index]
+    const saved = savedRows[row.stage_no]
+    setRowErrors((previous) => ({ ...previous, [row.stage_no]: null }))
+    setRowMessages((previous) => ({ ...previous, [row.stage_no]: null }))
+    setDeleteConfirmationStageNo(null)
+    if (!saved) {
+      removeForm(index)
+      return
+    }
+    setRows((previous) =>
+      previous.map((item) =>
+        item.stage_no === row.stage_no
+          ? {
+              ...saved,
+              formFields: saved.formFields.map((field) => ({
+                ...field,
+                options: [...field.options],
+              })),
+              requiredDocuments: [...saved.requiredDocuments],
+            }
+          : item,
+      ),
+    )
+  }
+
+  function validateRow(row) {
+    if (!row.name.trim()) return `Form ${row.stage_no} title is required.`
+    for (const field of row.formFields) {
+      if (!field.label.trim()) {
+        return `Every input on Form ${row.stage_no} needs a label.`
+      }
+      if (field.type === 'multiple_choice' && field.options.length < 2) {
+        return `Multiple-choice fields on Form ${row.stage_no} need at least two options.`
+      }
+    }
+    const penalty = Number(row.penaltyInput)
+    if (!Number.isFinite(penalty) || penalty < 0 || penalty > 100) {
+      return `The penalty for Form ${row.stage_no} must be between 0 and 100%.`
+    }
+    if (row.deadlineInput && row.hardDeadlineInput) {
+      const softIso = wibInputToIso(row.deadlineInput)
+      const hardIso = wibInputToIso(row.hardDeadlineInput)
+      if (new Date(hardIso) < new Date(softIso)) {
+        return `The hard deadline for Form ${row.stage_no} cannot be earlier than its soft deadline.`
+      }
+    }
+    return null
+  }
+
+  function formPayload(row) {
+    return {
+      name: row.name.trim(),
+      description: row.description,
+      form_fields: row.formFields,
+      deadline: row.deadlineInput ? wibInputToIso(row.deadlineInput) : null,
+      hard_deadline: row.hardDeadlineInput
+        ? wibInputToIso(row.hardDeadlineInput)
+        : null,
+      is_active: row.isActive,
+      late_penalty_percent: Number(row.penaltyInput),
+      required_documents: row.requiredDocuments,
+    }
+  }
+
+  async function saveForm(index) {
+    const row = rows[index]
+    const validationError = validateRow(row)
+    if (validationError) {
+      setRowErrors((previous) => ({
+        ...previous,
+        [row.stage_no]: new Error(validationError),
+      }))
+      return
+    }
+
+    setSavingStageNo(row.stage_no)
+    setRowErrors((previous) => ({ ...previous, [row.stage_no]: null }))
+    setRowMessages((previous) => ({ ...previous, [row.stage_no]: null }))
+    try {
+      const isExisting = Boolean(savedRows[row.stage_no])
+      const result = await adminRequest(
+        isExisting
+          ? `/admin/periods/${period.id}/forms/${row.stage_id}`
+          : `/admin/periods/${period.id}/forms`,
+        {
+          method: isExisting ? 'PATCH' : 'POST',
+          body: {
+            ...formPayload(row),
+            ...(!isExisting ? { stage_no: row.stage_no } : {}),
+          },
+        },
+      )
+      const saved = toEditableStageRow(result.data)
+      setSavedRows((previous) => ({ ...previous, [saved.stage_no]: saved }))
+      setRows((previous) =>
+        previous.map((item) =>
+          item.stage_no === saved.stage_no
+            ? JSON.stringify(item) === JSON.stringify(row)
+              ? saved
+              : { ...item, stage_id: saved.stage_id }
+            : item,
+        ),
+      )
+      setRowMessages((previous) => ({
+        ...previous,
+        [saved.stage_no]: `Form ${saved.stage_no} saved.`,
+      }))
+    } catch (failure) {
+      setRowErrors((previous) => ({
+        ...previous,
+        [row.stage_no]: failure,
+      }))
+    } finally {
+      setSavingStageNo(null)
+    }
+  }
+
+  async function confirmDeleteForm(index) {
+    const row = rows[index]
+    const saved = savedRows[row.stage_no]
+    if (!saved) {
+      removeForm(index)
+      setDeleteConfirmationStageNo(null)
+      return
+    }
+
+    setDeletingStageNo(row.stage_no)
+    setRowErrors((previous) => ({ ...previous, [row.stage_no]: null }))
+    try {
+      await adminRequest(
+        `/admin/periods/${period.id}/forms/${saved.stage_id}`,
+        { method: 'DELETE' },
+      )
+      removeForm(index)
+      setSavedRows((previous) => {
+        const next = { ...previous }
+        delete next[row.stage_no]
+        return next
+      })
+      setDeleteConfirmationStageNo(null)
+    } catch (failure) {
+      setRowErrors((previous) => ({
+        ...previous,
+        [row.stage_no]: failure,
+      }))
+    } finally {
+      setDeletingStageNo(null)
+    }
+  }
+
+  function addInputField(index) {
+    const suffix =
+      globalThis.crypto?.randomUUID?.().replace(/-/g, '') ||
+      `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    const newField = {
+      key: `custom_${suffix}`,
+      label: 'New field',
+      type: 'short_text',
+      required: false,
+      placeholder: '',
+      options: [],
+    }
+    setRows((previous) =>
+      previous.map((row, idx) =>
+        idx === index
+          ? { ...row, formFields: [...row.formFields, newField] }
+          : row,
+      ),
+    )
+  }
+
+  function updateInputField(index, fieldKey, property, value) {
+    setRows((previous) =>
+      previous.map((row, idx) =>
+        idx === index
+          ? {
+              ...row,
+              formFields: row.formFields.map((field) =>
+                field.key === fieldKey
+                  ? { ...field, [property]: value }
+                  : field,
+              ),
+            }
+          : row,
+      ),
+    )
+  }
+
+  function removeInputField(index, fieldKey) {
+    setRows((previous) =>
+      previous.map((row, idx) =>
+        idx === index
+          ? {
+              ...row,
+              formFields: row.formFields.filter(
+                (field) => field.key !== fieldKey,
+              ),
+            }
+          : row,
+      ),
+    )
+  }
+
   function copyFromPeriod(sourcePeriodId) {
     if (!sourcePeriodId) return
     const source = allPeriods.find((item) => item.id === sourcePeriodId)
     if (!source?.stages?.length) return
-    setRows(source.stages.map(toEditableStageRow))
-  }
-
-  async function submit(event) {
-    event.preventDefault()
-    if (!rows.length) {
-      setError(new Error('Minimal harus ada 1 Form pada periode ini.'))
-      return
-    }
-    for (const row of rows) {
-      if (!row.name.trim()) {
-        setError(new Error(`Judul Form ${row.stage_no} wajib diisi.`))
-        return
-      }
-      const penalty = Number(row.penaltyInput)
-      if (Number.isNaN(penalty) || penalty < 0 || penalty > 100) {
-        setError(
-          new Error(`Penalti Form ${row.stage_no} harus antara 0 dan 100%.`),
-        )
-        return
-      }
-      if (row.deadlineInput && row.hardDeadlineInput) {
-        const softIso = wibInputToIso(row.deadlineInput)
-        const hardIso = wibInputToIso(row.hardDeadlineInput)
-        if (new Date(hardIso) < new Date(softIso)) {
-          setError(
-            new Error(
-              `Hard deadline Form ${row.stage_no} tidak boleh lebih awal dari soft deadline.`,
-            ),
-          )
-          return
-        }
-      }
-    }
-
-    setBusy(true)
-    setError(null)
-    try {
-      await adminRequest(`/admin/periods/${period.id}/form-deadlines`, {
-        method: 'PUT',
-        body: {
-          sync_stages: true,
-          stages: rows.map((row) => ({
-            ...(row.stage_id ? { stage_id: row.stage_id } : {}),
-            stage_no: row.stage_no,
-            name: row.name.trim(),
-            deadline: row.deadlineInput
-              ? wibInputToIso(row.deadlineInput)
-              : null,
-            hard_deadline: row.hardDeadlineInput
-              ? wibInputToIso(row.hardDeadlineInput)
-              : null,
-            is_active: row.isActive,
-            late_penalty_percent: Number(row.penaltyInput),
-            required_documents: row.requiredDocuments,
-          })),
-        },
-      })
-      onSaved(
-        `Konfigurasi Form untuk tahun ajaran ${period.academic_year} berhasil disimpan.`,
+    const copiedRows = source.stages.map(toEditableStageRow)
+    setRows((previous) => {
+      const currentByStage = new Map(
+        previous.map((row) => [row.stage_no, row]),
       )
-    } catch (failure) {
-      setError(failure)
-    } finally {
-      setBusy(false)
-    }
+      const copiedStageNos = new Set(
+        copiedRows.map((row) => row.stage_no),
+      )
+      return [
+        ...copiedRows.map((row) => ({
+          ...row,
+          stage_id: currentByStage.get(row.stage_no)?.stage_id || null,
+        })),
+        ...previous.filter((row) => !copiedStageNos.has(row.stage_no)),
+      ]
+    })
   }
 
   return (
-    <Modal
-      title={`Kelola Form — ${period.academic_year}`}
-      busy={busy}
-      onClose={onClose}
+    <section
+      className="admin-period-forms-page"
+      aria-labelledby="manage-forms-title"
     >
-      <form className="admin-form" onSubmit={submit}>
-        <Notice error={error} />
+      <div className="admin-section-heading">
+        <div>
+          <h2 id="manage-forms-title">
+            Manage Forms — {period.academic_year}
+          </h2>
+          <p>Configure student-facing content and requirements by form.</p>
+        </div>
+        <button type="button" disabled={isBusy} onClick={onClose}>
+          Back to periods
+        </button>
+      </div>
+      <div className="admin-form">
         <p className="admin-help">
-          Atur daftar Form, judul, dokumen wajib, deadline (WIB / UTC+7),
-          penalti, dan status aktif khusus untuk tahun ajaran{' '}
-          <strong>{period.academic_year}</strong>. Perubahan di sini tidak
-          memengaruhi tahun ajaran lain.
+          Save each form separately. Changes only affect{' '}
+          <strong>{period.academic_year}</strong>.
         </p>
 
         <div className="admin-label-row">
           {otherPeriods.length > 0 ? (
             <div style={{ flex: 1 }}>
               <label htmlFor="copy-period-source">
-                Salin konfigurasi dari tahun ajaran lain
+                Copy configuration from another academic year
               </label>
               <select
                 id="copy-period-source"
                 defaultValue=""
+                disabled={isBusy}
                 onChange={(event) => {
                   copyFromPeriod(event.target.value)
                   event.target.value = ''
                 }}
               >
-                <option value="">Pilih periode sumber (opsional)...</option>
+                <option value="">Select a source period (optional)…</option>
                 {otherPeriods.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.academic_year} ({(item.stages || []).length} Form)
@@ -384,18 +648,31 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
           <button
             type="button"
             className="admin-primary"
-            disabled={nextStageNo > 20}
+            disabled={nextStageNo > 20 || isBusy}
             onClick={addForm}
           >
-            + Tambah Form {nextStageNo}
+            + Add Form {nextStageNo}
           </button>
         </div>
 
         <div className="admin-criteria-list">
           {rows.map((row, index) => (
-            <div key={row.stage_no} className="admin-criterion-card">
+            <details key={row.stage_no} className="admin-criterion-card">
+              <summary className="admin-form-summary">
+                <strong>{formatStageName(row)}</strong>
+              </summary>
+              <form
+                className="admin-criterion-content"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  saveForm(index)
+                }}
+              >
+                <Notice
+                  error={rowErrors[row.stage_no]}
+                  message={rowMessages[row.stage_no]}
+                />
               <div className="admin-label-row">
-                <strong>Form {row.stage_no}</strong>
                 <div className="admin-row-actions">
                   {(row.deadlineInput || row.hardDeadlineInput) && (
                     <button
@@ -403,16 +680,7 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
                       className="admin-link-button"
                       onClick={() => clearStageDeadlines(index)}
                     >
-                      Kosongkan deadline
-                    </button>
-                  )}
-                  {rows.length > 1 && (
-                    <button
-                      type="button"
-                      className="admin-danger"
-                      onClick={() => removeForm(index)}
-                    >
-                      Hapus Form {row.stage_no}
+                      Clear deadlines
                     </button>
                   )}
                 </div>
@@ -420,7 +688,7 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
 
               <div className="admin-form-grid">
                 <div>
-                  <label htmlFor={`pf-name-${row.stage_no}`}>Judul form</label>
+                  <label htmlFor={`pf-name-${row.stage_no}`}>Form title</label>
                   <input
                     id={`pf-name-${row.stage_no}`}
                     type="text"
@@ -434,7 +702,7 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
                 </div>
                 <div>
                   <label htmlFor={`pf-penalty-${row.stage_no}`}>
-                    Penalti (%)
+                    Penalty (%)
                   </label>
                   <div className="admin-unit-input">
                     <input
@@ -454,10 +722,163 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
                 </div>
               </div>
 
+              <div>
+                <label htmlFor={`pf-description-${row.stage_no}`}>
+                  Student-facing description
+                </label>
+                <textarea
+                  id={`pf-description-${row.stage_no}`}
+                  rows={2}
+                  maxLength={5000}
+                  value={row.description}
+                  onChange={(event) =>
+                    updateRow(index, 'description', event.target.value)
+                  }
+                />
+              </div>
+
+              <fieldset className="admin-dynamic-fields">
+                <legend>Student input fields</legend>
+                <p className="admin-help">
+                  Removed fields disappear from the student form; previously
+                  saved responses are retained.
+                </p>
+                {row.formFields.map((field) => {
+                  const fieldId = `pf-${row.stage_no}-${field.key}`
+                  return (
+                    <div className="admin-dynamic-field" key={field.key}>
+                      <div className="admin-form-grid">
+                        <div>
+                          <label htmlFor={`${fieldId}-label`}>Field label</label>
+                          <input
+                            id={`${fieldId}-label`}
+                            type="text"
+                            maxLength={150}
+                            required
+                            value={field.label}
+                            onChange={(event) =>
+                              updateInputField(
+                                index,
+                                field.key,
+                                'label',
+                                event.target.value,
+                              )
+                            }
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor={`${fieldId}-type`}>Input type</label>
+                          <select
+                            id={`${fieldId}-type`}
+                            value={field.type}
+                            onChange={(event) => {
+                              const type = event.target.value
+                              updateInputField(
+                                index,
+                                field.key,
+                                'type',
+                                type,
+                              )
+                              updateInputField(
+                                index,
+                                field.key,
+                                'options',
+                                type === 'multiple_choice'
+                                  ? ['Option 1', 'Option 2']
+                                  : [],
+                              )
+                            }}
+                          >
+                            {FORM_FIELD_TYPES.map(([value, label]) => (
+                              <option key={value} value={value}>
+                                {label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor={`${fieldId}-placeholder`}>
+                            Placeholder
+                          </label>
+                          <input
+                            id={`${fieldId}-placeholder`}
+                            type="text"
+                            maxLength={500}
+                            value={field.placeholder || ''}
+                            onChange={(event) =>
+                              updateInputField(
+                                index,
+                                field.key,
+                                'placeholder',
+                                event.target.value,
+                              )
+                            }
+                          />
+                        </div>
+                        <label className="admin-checkbox">
+                          <input
+                            type="checkbox"
+                            checked={field.required}
+                            onChange={(event) =>
+                              updateInputField(
+                                index,
+                                field.key,
+                                'required',
+                                event.target.checked,
+                              )
+                            }
+                          />
+                          Required before submission
+                        </label>
+                      </div>
+                      {field.type === 'multiple_choice' && (
+                        <div>
+                          <label htmlFor={`${fieldId}-options`}>
+                            Options (one per line)
+                          </label>
+                          <textarea
+                            id={`${fieldId}-options`}
+                            rows={2}
+                            value={(field.options || []).join('\n')}
+                            onChange={(event) =>
+                              updateInputField(
+                                index,
+                                field.key,
+                                'options',
+                                event.target.value
+                                  .split('\n')
+                                  .map((option) => option.trim())
+                                  .filter(Boolean),
+                              )
+                            }
+                          />
+                        </div>
+                      )}
+                      <div className="admin-dynamic-field-actions">
+                        <code>{field.key}</code>
+                        <button
+                          type="button"
+                          className="admin-danger"
+                          onClick={() => removeInputField(index, field.key)}
+                        >
+                          Remove input
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })}
+                <button
+                  type="button"
+                  onClick={() => addInputField(index)}
+                >
+                  + Add input
+                </button>
+              </fieldset>
+
               <div className="admin-form-grid">
                 <div>
                   <label htmlFor={`pf-deadline-${row.stage_no}`}>
-                    Soft Deadline (WIB)
+                    Soft deadline (WIB)
                   </label>
                   <input
                     id={`pf-deadline-${row.stage_no}`}
@@ -468,12 +889,12 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
                     }
                   />
                   <p className="admin-help">
-                    Lewat batas ini masih boleh unggah dengan penalti terlambat.
+                    Submissions after this deadline are allowed but incur a late penalty.
                   </p>
                 </div>
                 <div>
                   <label htmlFor={`pf-hard-deadline-${row.stage_no}`}>
-                    Hard Deadline / Tutup Upload (WIB)
+                    Hard deadline / Upload cutoff (WIB)
                   </label>
                   <input
                     id={`pf-hard-deadline-${row.stage_no}`}
@@ -485,8 +906,8 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
                     }
                   />
                   <p className="admin-help">
-                    Default +7 hari (± 1 minggu) dari soft deadline. Lewat batas
-                    ini upload ditutup.
+                    Defaults to 7 days after the soft deadline. Uploads close
+                    after this time.
                   </p>
                 </div>
               </div>
@@ -494,7 +915,7 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
               <fieldset className="admin-format-fieldset">
                 <div className="admin-label-row">
                   <legend>
-                    Dokumen wajib ({row.requiredDocuments.length} dipilih)
+                    Required documents ({row.requiredDocuments.length} selected)
                   </legend>
                   <div className="admin-doc-presets">
                     <button
@@ -502,7 +923,7 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
                       className="admin-link-button"
                       onClick={() => setDocPreset(index, ['form_pdf'])}
                     >
-                      PDF Umum
+                      Generic PDF
                     </button>
                     <button
                       type="button"
@@ -521,14 +942,14 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
                       className="admin-link-button"
                       onClick={() => setDocPreset(index, FINAL_DOCUMENT_KEYS)}
                     >
-                      10 Dokumen Akhir
+                      10 Final Documents
                     </button>
                     <button
                       type="button"
                       className="admin-link-button"
                       onClick={() => setDocPreset(index, [])}
                     >
-                      Kosongkan
+                      Clear
                     </button>
                   </div>
                 </div>
@@ -546,8 +967,7 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
                 </div>
                 {row.requiredDocuments.includes('individual_report') && (
                   <p className="admin-help">
-                    Individual Report wajib diunggah terpisah oleh masing-masing
-                    anggota tim.
+                    Each team member must upload their own Individual Report.
                   </p>
                 )}
               </fieldset>
@@ -560,48 +980,111 @@ function PeriodFormsModal({ period, allPeriods, docTypes, onClose, onSaved }) {
                     updateRow(index, 'isActive', event.target.checked)
                   }
                 />
-                Form aktif (diumumkan ke mahasiswa)
+                Form is active (visible to students)
               </label>
-            </div>
+                <div className="admin-form-save-actions">
+                  <button
+                    className="admin-primary"
+                    type="submit"
+                    disabled={
+                      isBusy ||
+                      !hasUnsavedChanges(row) ||
+                      deleteConfirmationStageNo === row.stage_no
+                    }
+                  >
+                    {savingStageNo === row.stage_no
+                      ? 'Saving…'
+                      : `Save Form ${row.stage_no}`}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isBusy || !hasUnsavedChanges(row)}
+                    onClick={() => cancelRow(index)}
+                  >
+                    Cancel
+                  </button>
+                  {rows.length > 1 &&
+                    (deleteConfirmationStageNo === row.stage_no ? (
+                      <div className="admin-form-delete-confirm">
+                        <span>
+                          Delete this form and discard unsaved changes?
+                        </span>
+                        <button
+                          className="admin-danger"
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => confirmDeleteForm(index)}
+                        >
+                          {deletingStageNo === row.stage_no
+                            ? 'Deleting…'
+                            : 'Confirm delete'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setDeleteConfirmationStageNo(null)}
+                        >
+                          Keep form
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        className="admin-danger"
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() =>
+                          setDeleteConfirmationStageNo(row.stage_no)
+                        }
+                      >
+                        Delete Form
+                      </button>
+                    ))}
+                </div>
+              </form>
+            </details>
           ))}
         </div>
-
-        <FormActions
-          busy={busy}
-          onCancel={onClose}
-          label="Simpan konfigurasi Form"
-        />
-      </form>
-    </Modal>
+      </div>
+    </section>
   )
 }
 
 export default function PeriodsPage() {
+  const navigate = useNavigate()
+  const location = useLocation()
   const result = useApiResource('/admin/period-form-deadlines')
   const [editor, setEditor] = useState(null)
   const [removing, setRemoving] = useState(null)
-  const [editingForms, setEditingForms] = useState(null)
-  const [message, setMessage] = useState('')
-
-  const docTypes = result.payload?.document_types || DEFAULT_DOCUMENT_TYPES
+  const [message, setMessage] = useState(location.state?.message || '')
 
   function saved(text) {
     setEditor(null)
     setRemoving(null)
-    setEditingForms(null)
     setMessage(text)
     result.reload()
+  }
+
+  async function activate(period) {
+    setMessage('')
+    try {
+      await adminRequest(`/admin/periods/${period.id}/activate`, {
+        method: 'POST',
+      })
+      saved(`${period.academic_year} is now the active period.`)
+    } catch (failure) {
+      setMessage(failure.message)
+    }
   }
 
   return (
     <section aria-labelledby="periods-title">
       <div className="admin-section-heading">
         <div>
-          <h2 id="periods-title">Tahun Ajaran &amp; Pengelolaan Form</h2>
+          <h2 id="periods-title">Academic Years &amp; Form Management</h2>
           <p>
-            Kelola periode tahun ajaran, tambah Form (termasuk Form 6), ubah
-            judul Form, dokumen wajib, dan deadline masing-masing periode secara
-            terpisah.
+            Manage academic periods, add forms (including Form 6), and
+            configure form titles, required documents, and deadlines separately
+            for each period.
           </p>
         </div>
         <button
@@ -612,7 +1095,7 @@ export default function PeriodsPage() {
             setEditor({})
           }}
         >
-          Tambah periode
+          Add period
         </button>
       </div>
 
@@ -624,84 +1107,135 @@ export default function PeriodsPage() {
           className="admin-table-wrap"
           tabIndex={0}
           role="region"
-          aria-label="Daftar tahun ajaran dan konfigurasi form"
+          aria-label="Academic years and form configurations"
         >
-          <table className="admin-table">
+          <table className="admin-table admin-periods-table">
             <thead>
               <tr>
                 <th>ID</th>
-                <th>Tahun Ajaran</th>
-                <th>Konfigurasi Form &amp; Deadline (WIB)</th>
-                <th>Aksi</th>
+                <th>Academic Year</th>
+                <th>Form</th>
+                <th>Deadlines (WIB)</th>
+                <th>Penalty</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {!result.payload.data.length && <EmptyRow columns={4} />}
-              {result.payload.data.map((period) => (
-                <tr key={period.id}>
-                  <td className="admin-id">{period.id}</td>
-                  <td>
-                    <strong>{period.academic_year}</strong>
-                    <span className="admin-cell-secondary">
-                      {(period.stages || []).length} Form
-                    </span>
-                  </td>
-                  <td>
-                    <div className="admin-stage-chips">
-                      {(period.stages || []).map((stage) => (
-                        <span
-                          key={stage.stage_no}
-                          className={`admin-status-label ${stage.is_active ? 'is-active' : ''}`}
-                          title={`${stage.name} • Soft: ${stage.deadline ? formatWibDate(stage.deadline) : 'Belum diatur'} • Hard: ${stage.hard_deadline ? formatWibDate(stage.hard_deadline) : 'Belum diatur'} • Dokumen: ${summarizeRequiredDocs(stage.required_documents, docTypes)} • Penalti ${stage.late_penalty_percent}%`}
-                        >
-                          F{stage.stage_no} ({stage.name}):{' '}
-                          {stage.deadline
-                            ? `Soft ${formatWibDate(stage.deadline)} · Hard ${formatWibDate(stage.hard_deadline)}`
-                            : 'Belum diatur'}{' '}
-                          •{' '}
-                          {summarizeRequiredDocs(
-                            stage.required_documents,
-                            docTypes,
+              {!result.payload.data.length && <EmptyRow columns={6} />}
+              {result.payload.data.flatMap((period) => {
+                const stages = period.stages?.length ? period.stages : [null]
+                return stages.map((stage, index) => (
+                  <tr key={`${period.id}-${stage?.stage_no ?? 'empty'}`}>
+                    {index === 0 && (
+                      <>
+                        <td className="admin-id" rowSpan={stages.length}>
+                          {period.id}
+                        </td>
+                        <td rowSpan={stages.length}>
+                          <strong>{period.academic_year}</strong>
+                          {period.is_active && (
+                            <span className="admin-cell-secondary">
+                              Active period
+                            </span>
                           )}
-                          {!stage.is_active ? ' (Nonaktif)' : ''}
+                          <span className="admin-cell-secondary">
+                            {period.stages?.length || 0}{' '}
+                            {period.stages?.length === 1 ? 'Form' : 'Forms'}
+                          </span>
+                        </td>
+                      </>
+                    )}
+                    <td colSpan={2}>
+                      {stage ? (
+                        <div className="admin-period-deadline-card">
+                          <div className="admin-period-card-heading">
+                            <strong>{formatStageName(stage)}</strong>
+                            {!stage.is_active && (
+                              <span className="admin-period-stage-inactive">
+                                Inactive
+                              </span>
+                            )}
+                          </div>
+                          <div className="admin-period-card-deadlines">
+                            <div>
+                              <span>Soft:</span>
+                              <strong>
+                                {stage.deadline
+                                  ? formatWibDate(stage.deadline)
+                                  : 'Not set'}
+                              </strong>
+                            </div>
+                            <div>
+                              <span>Hard:</span>
+                              <strong>
+                                {stage.hard_deadline
+                                  ? formatWibDate(stage.hard_deadline)
+                                  : 'Not set'}
+                              </strong>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="admin-cell-secondary">
+                          No forms or deadlines configured.
                         </span>
-                      ))}
-                    </div>
-                  </td>
-                  <td>
-                    <div className="admin-row-actions">
-                      <button
-                        type="button"
-                        className="admin-primary"
-                        onClick={() => {
-                          setMessage('')
-                          setEditingForms(period)
-                        }}
-                      >
-                        Kelola Form
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMessage('')
-                          setEditor(period)
-                        }}
-                      >
-                        Ubah
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMessage('')
-                          setRemoving(period)
-                        }}
-                      >
-                        Hapus
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                      )}
+                    </td>
+                    <td className="admin-period-penalty">
+                      {stage ? (
+                        <strong>{stage.late_penalty_percent}%</strong>
+                      ) : (
+                        <span className="admin-cell-secondary">
+                          Not configured
+                        </span>
+                      )}
+                    </td>
+                    {index === 0 && (
+                      <td rowSpan={stages.length}>
+                        <div className="admin-row-actions">
+                          {!period.is_active && (
+                            <button
+                              type="button"
+                              className="admin-primary"
+                              onClick={() => activate(period)}
+                            >
+                              Set active
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="admin-primary"
+                            onClick={() => {
+                              navigate(`/admin/periods/${period.id}/forms`)
+                            }}
+                          >
+                            Manage Forms
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMessage('')
+                              setEditor(period)
+                            }}
+                          >
+                            Rename
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-danger"
+                            onClick={() => {
+                              setMessage('')
+                              setRemoving(period)
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))
+              })}
             </tbody>
           </table>
         </div>
@@ -723,15 +1257,40 @@ export default function PeriodsPage() {
         />
       )}
 
-      {editingForms && result.payload && (
-        <PeriodFormsModal
-          period={editingForms}
-          allPeriods={result.payload.data}
-          docTypes={docTypes}
-          onClose={() => setEditingForms(null)}
-          onSaved={saved}
-        />
-      )}
     </section>
+  )
+}
+
+export function PeriodFormsPage() {
+  const { periodId } = useParams()
+  const navigate = useNavigate()
+  const result = useApiResource('/admin/period-form-deadlines')
+
+  if (!result.payload) return <ResourceState resource={result} />
+
+  const periods = result.payload.data
+  const period = periods.find((item) => String(item.id) === periodId)
+  if (!period) {
+    return (
+      <section className="admin-period-forms-page">
+        <div className="admin-section-heading">
+          <div>
+            <h2>Academic period not found</h2>
+          </div>
+          <button type="button" onClick={() => navigate('/admin/periods')}>
+            Back to periods
+          </button>
+        </div>
+      </section>
+    )
+  }
+
+  return (
+    <PeriodFormsEditor
+      period={period}
+      allPeriods={periods}
+      docTypes={result.payload.document_types || DEFAULT_DOCUMENT_TYPES}
+      onClose={() => navigate('/admin/periods')}
+    />
   )
 }

@@ -4,6 +4,10 @@ import { createPool, transaction } from '../src/db.js'
 import { configFromEnv } from '../src/config.js'
 import { passwordSchema, parse } from '../src/validation.js'
 import { defaultRequiredDocuments } from '../src/document-checklist.js'
+import {
+  DEFAULT_FORM_DESCRIPTIONS,
+  defaultFormFields,
+} from '../src/form-fields.js'
 
 const projectSamples = [
   {
@@ -225,13 +229,15 @@ export async function seed(pool, password = 'CapstoneDemo123!') {
         const requiredDocs = defaultRequiredDocuments(stageDef.no)
         await client.query(
           `INSERT INTO period_form_deadlines (
-            period_id, stage_id, name, deadline, hard_deadline, is_active, late_penalty_percent, required_documents
-          ) VALUES ($1, $2, $3, $4, $5, TRUE, 5, $6::jsonb)
+            period_id, stage_id, name, description, form_fields, deadline, hard_deadline, is_active, late_penalty_percent, required_documents
+          ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, TRUE, 5, $8::jsonb)
           ON CONFLICT (period_id, stage_id) DO NOTHING`,
           [
             periodId,
             stageId,
             stageDef.name,
+            DEFAULT_FORM_DESCRIPTIONS[stageDef.no] || '',
+            JSON.stringify(defaultFormFields(stageDef.no)),
             deadline,
             hardDeadline,
             JSON.stringify(requiredDocs),
@@ -303,7 +309,8 @@ export async function seed(pool, password = 'CapstoneDemo123!') {
       `INSERT INTO project_members (project_id, user_id, study_program_id)
       SELECT $1, $2, $3
       WHERE NOT EXISTS (
-        SELECT 1 FROM project_members WHERE project_id = $1 AND user_id = $2
+        SELECT 1 FROM project_members
+        WHERE project_id = $1 AND user_id = $2 AND removed_at IS NULL
       )`,
       [
         projects.review,

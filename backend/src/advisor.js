@@ -87,6 +87,41 @@ async function resolveSubmissionTarget(db, stageSubmissionId) {
   }
 }
 
+async function applyStageReview({
+  request,
+  response,
+  pool,
+  config,
+  action,
+  schema,
+}) {
+  let attachment
+  let persisted = false
+  try {
+    const stageSubmissionId = parse(idSchema, request.params.stageSubmissionId)
+    const input = parse(schema, request.body)
+    const target = await resolveSubmissionTarget(pool, stageSubmissionId)
+    attachment = await prepareCommentAttachment(
+      request.file,
+      config.uploadDir,
+    )
+    const updated = await transitionStage(pool, {
+      projectId: target.projectId,
+      stageNo: target.stageNo,
+      action,
+      actor: request.user,
+      note: input?.note,
+      attachment,
+    })
+
+    persisted = Boolean(attachment)
+    response.json({ data: updated })
+  } catch (error) {
+    if (!persisted) await discardCommentAttachment(request.file)
+    throw error
+  }
+}
+
 export function advisorRouter({ pool, config }) {
   const router = Router()
   const commentUpload = createCommentUploadMiddleware(config.uploadDir)
@@ -103,6 +138,7 @@ export function advisorRouter({ pool, config }) {
     const { rows, total } = await listProjectGroups(pool, {
       advisorId: advisorFilter,
       periodId: input.period_id,
+      activePeriodOnly: request.user.role !== 'super_admin',
       status: input.status,
       keyword: input.keyword,
       page: input.page,
@@ -138,39 +174,31 @@ export function advisorRouter({ pool, config }) {
 
   router.post(
     '/stages/:stageSubmissionId/approve',
+    commentUpload,
     async (request, response) => {
-      const stageSubmissionId = parse(idSchema, request.params.stageSubmissionId)
-      const input = parse(approveSchema, request.body)
-      const target = await resolveSubmissionTarget(pool, stageSubmissionId)
-
-      const updated = await transitionStage(pool, {
-        projectId: target.projectId,
-        stageNo: target.stageNo,
+      await applyStageReview({
+        request,
+        response,
+        pool,
+        config,
         action: STAGE_ACTION.APPROVE,
-        actor: request.user,
-        note: input?.note,
+        schema: approveSchema,
       })
-
-      response.json({ data: updated })
     },
   )
 
   router.post(
     '/stages/:stageSubmissionId/request-revision',
+    commentUpload,
     async (request, response) => {
-      const stageSubmissionId = parse(idSchema, request.params.stageSubmissionId)
-      const input = parse(requestRevisionSchema, request.body)
-      const target = await resolveSubmissionTarget(pool, stageSubmissionId)
-
-      const updated = await transitionStage(pool, {
-        projectId: target.projectId,
-        stageNo: target.stageNo,
+      await applyStageReview({
+        request,
+        response,
+        pool,
+        config,
         action: STAGE_ACTION.REQUEST_REVISION,
-        actor: request.user,
-        note: input.note,
+        schema: requestRevisionSchema,
       })
-
-      response.json({ data: updated })
     },
   )
 

@@ -107,7 +107,7 @@ test('migrations and dummy seed are repeatable and preserve existing account pas
   )
   const peerReviewStudent = await pool.query(
     `SELECT project_id FROM project_members
-    WHERE user_id = $1 AND project_id = $2`,
+    WHERE user_id = $1 AND project_id = $2 AND removed_at IS NULL`,
     [samples.users['DUMMY-STUDENT-11'], samples.projects.review],
   )
   assert.equal(peerReviewStudent.rowCount, 1)
@@ -980,6 +980,147 @@ test('study program and period CRUD protect references and validate academic yea
     (await request('DELETE', `/admin/periods/${samples.periods[0]}`)).status,
     409,
   )
+})
+
+test('only the admin-selected period is active for student access and advisor groups', async () => {
+  const [firstPeriodId, secondPeriodId] = samples.periods.map(String)
+  const studentForPeriod = async (periodId) => {
+    const { rows } = await pool.query(
+      `SELECT pm.user_id, p.id AS project_id
+      FROM project_members pm
+      JOIN projects p ON p.id = pm.project_id
+      WHERE p.period_id = $1 AND pm.removed_at IS NULL
+      ORDER BY pm.user_id
+      LIMIT 1`,
+      [periodId],
+    )
+    return rows[0]
+  }
+  const firstStudent = await studentForPeriod(firstPeriodId)
+  const secondStudent = await studentForPeriod(secondPeriodId)
+  assert(firstStudent)
+  assert(secondStudent)
+
+  try {
+    const advisorToken = sign(samples.users['DUMMY-STAFF-1'])
+    const noActivePeriod = await request(
+      'GET',
+      '/student/project',
+      undefined,
+      sign(firstStudent.user_id),
+    )
+    assert.equal(noActivePeriod.status, 403)
+    assert.equal(noActivePeriod.body.error.code, 'ACTIVE_PERIOD_REQUIRED')
+    const noActiveGroups = await request(
+      'GET',
+      '/advisor/groups?scope=all',
+      undefined,
+      advisorToken,
+    )
+    assert.equal(noActiveGroups.body.pagination.total, 0)
+
+    const activateFirst = await request(
+      'POST',
+      `/admin/periods/${firstPeriodId}/activate`,
+    )
+    assert.equal(activateFirst.status, 200)
+    assert.equal(activateFirst.body.data.is_active, true)
+    const adminPeriods = await request(
+      'GET',
+      '/admin/period-form-deadlines',
+    )
+    assert.equal(
+      adminPeriods.body.data.find((period) => period.id === firstPeriodId)
+        .is_active,
+      true,
+    )
+    assert.equal(
+      (
+        await request(
+          'GET',
+          '/student/project',
+          undefined,
+          sign(firstStudent.user_id),
+        )
+      ).status,
+      200,
+    )
+    const blockedStudent = await request(
+      'GET',
+      '/student/project',
+      undefined,
+      sign(secondStudent.user_id),
+    )
+    assert.equal(blockedStudent.status, 403)
+    assert.equal(blockedStudent.body.error.code, 'ACTIVE_PERIOD_REQUIRED')
+
+    const advisorGroups = await request(
+      'GET',
+      '/advisor/groups?scope=all',
+      undefined,
+      advisorToken,
+    )
+    assert.equal(advisorGroups.status, 200)
+    assert(advisorGroups.body.data.length > 0)
+    assert(
+      advisorGroups.body.data.every(
+        (group) => group.period.id === firstPeriodId,
+      ),
+    )
+    const otherPeriodFilter = await request(
+      'GET',
+      `/advisor/groups?scope=all&period_id=${secondPeriodId}`,
+      undefined,
+      advisorToken,
+    )
+    assert.equal(otherPeriodFilter.body.pagination.total, 0)
+    const hiddenGroup = await request(
+      'GET',
+      `/advisor/groups/${secondStudent.project_id}`,
+      undefined,
+      advisorToken,
+    )
+    assert.equal(hiddenGroup.status, 404)
+
+    const activateSecond = await request(
+      'POST',
+      `/admin/periods/${secondPeriodId}/activate`,
+    )
+    assert.equal(activateSecond.status, 200)
+    const periods = await pool.query(
+      'SELECT id, is_active FROM periods WHERE id = ANY($1::bigint[])',
+      [[firstPeriodId, secondPeriodId]],
+    )
+    const periodStates = Object.fromEntries(
+      periods.rows.map((period) => [String(period.id), period.is_active]),
+    )
+    assert.equal(periodStates[firstPeriodId], false)
+    assert.equal(periodStates[secondPeriodId], true)
+    assert.equal(
+      (
+        await request(
+          'GET',
+          '/student/project',
+          undefined,
+          sign(secondStudent.user_id),
+        )
+      ).status,
+      200,
+    )
+    assert.equal(
+      (
+        await request(
+          'GET',
+          '/student/project',
+          undefined,
+          sign(firstStudent.user_id),
+        )
+      ).status,
+      403,
+    )
+  } finally {
+    await pool.query('UPDATE periods SET is_active = FALSE')
+  }
 })
 
 test('advisor reassignment only accepts active staff and records the old advisor', async () => {

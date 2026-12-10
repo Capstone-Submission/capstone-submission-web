@@ -61,6 +61,7 @@ CREATE TABLE project_members (
     user_id BIGINT NOT NULL,
     study_program_id BIGINT,
     is_leader BOOLEAN NOT NULL DEFAULT FALSE,
+    removed_at TIMESTAMPTZ,
     CONSTRAINT fk_project_members_project
         FOREIGN KEY (project_id) REFERENCES projects(id),
     CONSTRAINT fk_project_members_user
@@ -74,6 +75,7 @@ CREATE TABLE comments (
     project_id BIGINT NOT NULL,
     user_id BIGINT NOT NULL,
     parent_id BIGINT,
+    status_history_id BIGINT,
     body TEXT NOT NULL,
     is_hidden BOOLEAN NOT NULL DEFAULT FALSE,
     CONSTRAINT fk_comments_project
@@ -188,16 +190,25 @@ CREATE TABLE status_history (
         FOREIGN KEY (changed_by) REFERENCES users(id)
 );
 
+ALTER TABLE comments
+    ADD CONSTRAINT fk_comments_status_history
+    FOREIGN KEY (status_history_id) REFERENCES status_history(id);
+
 -- Indexes for commonly used foreign-key lookups.
 CREATE INDEX idx_users_study_program_id ON users(study_program_id);
 CREATE INDEX idx_projects_advisor_id ON projects(advisor_id);
 CREATE INDEX idx_projects_period_id ON projects(period_id);
 CREATE INDEX idx_project_members_project_id ON project_members(project_id);
 CREATE INDEX idx_project_members_user_id ON project_members(user_id);
+CREATE UNIQUE INDEX idx_project_members_active_project_user
+    ON project_members(project_id, user_id)
+    WHERE removed_at IS NULL;
 CREATE INDEX idx_stage_submissions_project_id ON stage_submissions(project_id);
 CREATE INDEX idx_stage_submissions_stage_id ON stage_submissions(stage_id);
 CREATE INDEX idx_documents_stage_submission_id ON documents(stage_submission_id);
 CREATE INDEX idx_comments_project_id ON comments(project_id);
+CREATE INDEX idx_comments_status_history_id
+    ON comments (status_history_id) WHERE status_history_id IS NOT NULL;
 CREATE INDEX idx_change_requests_project_id ON change_requests(project_id);
 CREATE INDEX idx_refresh_tokens_user_id ON refresh_tokens(user_id);
 CREATE INDEX idx_audit_logs_user_id ON audit_logs(user_id);
