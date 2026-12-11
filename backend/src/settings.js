@@ -68,6 +68,9 @@ const settingsPatch = z
     max_pdfs_per_form: z.number().int().min(1).max(20).optional(),
     reshuffle_max_requests: z.number().int().min(0).max(100).optional(),
     reshuffle_max_stage_no: z.number().int().min(1).max(20).optional(),
+    // Highest form students may work on before the statement letter is
+    // approved. 0 = none, 20 = effectively no restriction.
+    statement_letter_max_stage_no: z.number().int().min(0).max(20).optional(),
     document_limits: z
       .record(docKeySchema, fileLimit)
       .refine(
@@ -86,6 +89,7 @@ function normalizeSettings(value) {
     max_pdfs_per_form: 3,
     reshuffle_max_requests: 1,
     reshuffle_max_stage_no: 2,
+    statement_letter_max_stage_no: 2,
     ...value,
   }
 }

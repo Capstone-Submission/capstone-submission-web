@@ -13,6 +13,7 @@ import { fileSize, stageTitles } from './labels.js'
 import DocumentList from './DocumentList.jsx'
 import './workflow.css'
 import { AdvisorFeaturePanels } from './AdvisorFeaturePanels.jsx'
+import AdvisorPeerReview from './AdvisorPeerReview.jsx'
 
 function ReviewAttachmentPreview({ file, previewUrl, onRemove, disabled }) {
   const extension = file.name.split('.').pop()?.toUpperCase() || 'FILE'
@@ -568,6 +569,12 @@ export default function AdvisorReview() {
               onDone={resource.reload}
             />
           </div>
+          <AdvisorPeerReview
+            projectId={projectId}
+            project={project}
+            stage={stage}
+            canReview={capabilities.review}
+          />
         </>
       ) : (
         <p>No forms have been configured.</p>

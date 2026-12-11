@@ -36,11 +36,13 @@ const statementSubmitSchema = z
 const statementApproveSchema = z
   .strictObject({
     note: z.string().trim().max(2000).optional(),
+    document_id: z.union([z.string(), z.number()]).optional(),
   })
   .optional()
 
 const statementRevisionSchema = z.strictObject({
   note: z.string().trim().min(1).max(2000),
+  document_id: z.union([z.string(), z.number()]).optional(),
 })
 
 function safeUnlink(filePath) {
@@ -375,6 +377,25 @@ export async function uploadStatementLetterDocument(
         [nextStatus, submission.id],
       )
 
+      if (submission.status === 'submitted') {
+        // Replacing the PDF while awaiting review keeps the submission in the
+        // advisor's queue; leave a trace so the advisor can see it changed.
+        await client.query(
+          `INSERT INTO statement_letter_history (
+            submission_id, from_status, to_status, changed_by, note
+          ) VALUES ($1, 'submitted', 'submitted', $2, $3)`,
+          [
+            submission.id,
+            actor.id,
+            `Signed statement letter PDF replaced with version ${nextVersion} while awaiting review`,
+          ],
+        )
+        await client.query(
+          `UPDATE statement_letter_submissions SET submitted_at = NOW() WHERE id = $1`,
+          [submission.id],
+        )
+      }
+
       if (submission.status === 'not_started') {
         await client.query(
           `INSERT INTO statement_letter_history (
@@ -509,6 +530,23 @@ export async function reviewStatementLetter(
         'INVALID_TRANSITION',
         `Cannot ${decision.replace('_', ' ')} a statement letter that is ${submission.status.replace('_', ' ')}.`,
       )
+    }
+
+    // The student may replace the PDF while it awaits review. Refuse a decision
+    // made on a version that is no longer the active one.
+    if (input?.document_id !== undefined) {
+      const active = await client.query(
+        `SELECT id FROM statement_letter_documents
+        WHERE submission_id = $1 AND status = 'active' LIMIT 1`,
+        [submission.id],
+      )
+      if (String(active.rows[0]?.id ?? '') !== String(input.document_id)) {
+        throw new HttpError(
+          409,
+          'STATEMENT_DOCUMENT_CHANGED',
+          'The student replaced the statement letter PDF. Reload and review the latest version before deciding.',
+        )
+      }
     }
 
     const targetStatus =

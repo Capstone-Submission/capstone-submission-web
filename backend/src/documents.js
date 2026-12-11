@@ -10,7 +10,11 @@ import { audit, transaction } from './db.js'
 import { HttpError } from './errors.js'
 import { requireAuth } from './auth.js'
 import { loadProjectAccess } from './permissions.js'
-import { loadStageStates, STAGE_STATUS } from './stage-engine.js'
+import {
+  loadStageStates,
+  STAGE_STATUS,
+  statementLetterLockedError,
+} from './stage-engine.js'
 import { idSchema, parse } from './validation.js'
 import {
   isGenericFormDocType,
@@ -207,6 +211,9 @@ export async function saveStagePdfUpload(
             'PEER_REVIEW_INCOMPLETE',
             'Every group member must complete the peer review before proceeding to the next form.',
           )
+        }
+        if (stageState.locked_reason === 'STATEMENT_LETTER_NOT_APPROVED') {
+          throw statementLetterLockedError(stageState)
         }
         throw new HttpError(
           409,

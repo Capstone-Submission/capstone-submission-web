@@ -11,7 +11,7 @@ const PdfViewer = lazy(() => import('./PdfViewer.jsx'))
 const declarationText =
   "We declare that this capstone project is our team's work. All sources, quotations, and assistance used have been credited correctly. We are responsible for the submitted report and supporting documents."
 
-function StatementUploadPanel({ doc, canUpload, busy, onUploaded }) {
+function StatementUploadPanel({ doc, canUpload, busy, onUploaded, submissionStatus }) {
   const [file, setFile] = useState(null)
   const [error, setError] = useState(null)
   const [uploading, setUploading] = useState(false)
@@ -81,6 +81,8 @@ function StatementUploadPanel({ doc, canUpload, busy, onUploaded }) {
       {doc && (
         <p className="wf-muted">
           The current file will be moved to previous versions after upload.
+          {submissionStatus === 'submitted' &&
+            ' Your submission stays in the advisor\'s review queue.'}
         </p>
       )}
       <Feedback error={error} />
@@ -265,7 +267,6 @@ export default function StatementLetter() {
             <h2 id="statement-submission-heading">
               Signed statement letter submission
             </h2>
-            <Status value={submission.status} />
           </div>
 
           {submission.status === 'revision_needed' && submission.review_note && (
@@ -287,7 +288,8 @@ export default function StatementLetter() {
           {submission.status === 'submitted' && (
             <p>
               Your signed statement letter was submitted and is awaiting advisor
-              review.
+              review. You can still replace the PDF below without waiting; the
+              advisor will review the latest version.
             </p>
           )}
 
@@ -324,6 +326,7 @@ export default function StatementLetter() {
           <StatementUploadPanel
             doc={submission.active_document}
             canUpload={submission.can_upload}
+            submissionStatus={submission.status}
             busy={submitBusy}
             onUploaded={() => {
               setMessage('Signed statement letter PDF uploaded.')

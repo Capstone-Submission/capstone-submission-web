@@ -258,6 +258,71 @@ function ReshufflePolicyModal({ settings, onClose, onSaved }) {
   )
 }
 
+function StatementLetterGateModal({ settings, onClose, onSaved }) {
+  const [maxStageNo, setMaxStageNo] = useState(
+    String(settings.statement_letter_max_stage_no ?? 2),
+  )
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+
+  async function submit(event) {
+    event.preventDefault()
+    const parsed = Number(maxStageNo)
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 20) {
+      setError(new Error('Enter a whole number between 0 and 20.'))
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await adminRequest('/admin/settings', {
+        method: 'PATCH',
+        body: { statement_letter_max_stage_no: parsed },
+      })
+      onSaved(result.data, 'Statement letter gate updated.')
+    } catch (failure) {
+      setError(failure)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title="Edit statement letter gate" busy={busy} onClose={onClose}>
+      <form className="admin-form" onSubmit={submit}>
+        <Notice error={error} />
+        <div>
+          <label htmlFor="modal-statement-gate-stage">
+            Last form open before the statement letter is approved
+          </label>
+          <div className="admin-unit-input">
+            <input
+              id="modal-statement-gate-stage"
+              type="number"
+              min={0}
+              max={20}
+              required
+              value={maxStageNo}
+              onChange={(event) => {
+                setError(null)
+                setMaxStageNo(event.target.value)
+              }}
+            />
+            <span>Form</span>
+          </div>
+          <p className="admin-help">
+            Default is Form 2: groups can prepare and upload Form 1-2 freely,
+            but Form 3 and later stay locked until the Advisor approves the
+            statement letter. Set to 0 to lock every form, or 20 to disable the
+            gate. Forms already submitted are not affected.
+          </p>
+        </div>
+        <FormActions busy={busy} onCancel={onClose} />
+      </form>
+    </Modal>
+  )
+}
+
 function slugifyDocKey(label) {
   return String(label || '')
     .toLowerCase()
@@ -619,6 +684,7 @@ function SettingsView({ initial }) {
   const [editingTotal, setEditingTotal] = useState(false)
   const [editingMaxPdfs, setEditingMaxPdfs] = useState(false)
   const [editingReshuffle, setEditingReshuffle] = useState(false)
+  const [editingStatementGate, setEditingStatementGate] = useState(false)
   const [creatingDoc, setCreatingDoc] = useState(false)
   const [editingDoc, setEditingDoc] = useState(null)
   const [removingDoc, setRemovingDoc] = useState(null)
@@ -704,6 +770,31 @@ function SettingsView({ initial }) {
             onClick={() => {
               setMessage('')
               setEditingReshuffle(true)
+            }}
+          >
+            Edit
+          </button>
+        </div>
+      </div>
+
+      <div className="admin-total-limit">
+        <div>
+          <strong>Statement letter gate</strong>
+          <p className="admin-help">
+            Students may work up to Form{' '}
+            {settings.statement_letter_max_stage_no ?? 2} before their
+            statement letter is approved.
+          </p>
+        </div>
+        <div className="admin-total-actions">
+          <strong className="admin-total-value">
+            Form {settings.statement_letter_max_stage_no ?? 2}
+          </strong>
+          <button
+            type="button"
+            onClick={() => {
+              setMessage('')
+              setEditingStatementGate(true)
             }}
           >
             Edit
@@ -815,6 +906,14 @@ function SettingsView({ initial }) {
         <ReshufflePolicyModal
           settings={settings}
           onClose={() => setEditingReshuffle(false)}
+          onSaved={handleSaved}
+        />
+      )}
+
+      {editingStatementGate && (
+        <StatementLetterGateModal
+          settings={settings}
+          onClose={() => setEditingStatementGate(false)}
           onSaved={handleSaved}
         />
       )}

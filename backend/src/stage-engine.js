@@ -138,6 +138,20 @@ export function effectiveDeadlines({
   }
 }
 
+/**
+ * Statement-letter gate. Until the project's statement letter is approved, the
+ * group may only work on forms up to `max_stage_no` (admin setting). Forms that
+ * were already submitted or reviewed stay untouched so existing work is never
+ * stranded; only forms that are still being prepared are locked.
+ * `gate` is null when the gate is not evaluated (no gating).
+ */
+export function isBlockedByStatementLetter(gate, stageNo, status) {
+  if (!gate || gate.approved) return false
+  const max = Number(gate.max_stage_no)
+  if (!Number.isFinite(max) || stageNo <= max) return false
+  return status === STAGE_STATUS.NOT_STARTED || status === STAGE_STATUS.DRAFT
+}
+
 /** Late means strictly after the deadline. No deadline means never late. */
 export function evaluateLateness({ deadline, at, penaltyPercent }) {
   const limit = toDate(deadline)
@@ -155,6 +169,7 @@ export function computeStageStates({
   submissions,
   extensions,
   peerReviews = {},
+  statementLetter = null,
   now = new Date(),
 }) {
   const ordered = [...stages].sort((a, b) => a.stage_no - b.stage_no)
@@ -194,6 +209,11 @@ export function computeStageStates({
       locked = true
       lockedReason = 'PREVIOUS_FORM_NOT_APPROVED'
     } else if (
+      isBlockedByStatementLetter(statementLetter, stage.stage_no, status)
+    ) {
+      locked = true
+      lockedReason = 'STATEMENT_LETTER_NOT_APPROVED'
+    } else if (
       peerReviewBefore?.required &&
       !peerReviewBefore.complete &&
       (status === STAGE_STATUS.NOT_STARTED || status === STAGE_STATUS.DRAFT)
@@ -232,6 +252,13 @@ export function computeStageStates({
       status,
       locked,
       locked_reason: lockedReason,
+      statement_letter_gate: statementLetter
+        ? {
+            max_stage_no: statementLetter.max_stage_no,
+            approved: Boolean(statementLetter.approved),
+            status: statementLetter.status ?? null,
+          }
+        : null,
       peer_review_before: peerReviewBefore,
       peer_review_after: peerReviews[stage.stage_no] || null,
       has_submitted: hasSubmitted,
@@ -260,6 +287,45 @@ export function computeStageStates({
       can_submit: canEdit && waiting,
     }
   })
+}
+
+export const DEFAULT_STATEMENT_LETTER_MAX_STAGE_NO = 2
+
+/** Reads the admin setting and the project's statement letter status. */
+export async function loadStatementLetterGate(db, projectId) {
+  const settings = await db.query(
+    'SELECT value FROM system_settings WHERE id = 1',
+  )
+  const configured = Number(settings.rows[0]?.value?.statement_letter_max_stage_no)
+  const maxStageNo = Number.isInteger(configured)
+    ? configured
+    : DEFAULT_STATEMENT_LETTER_MAX_STAGE_NO
+  const letter = await db.query(
+    'SELECT status FROM statement_letter_submissions WHERE project_id = $1',
+    [projectId],
+  )
+  const status = letter.rows[0]?.status ?? 'not_started'
+  return {
+    max_stage_no: maxStageNo,
+    status,
+    approved: status === 'approved',
+  }
+}
+
+export function statementLetterLockedError(state) {
+  const max = state.statement_letter_gate?.max_stage_no
+  return new HttpError(
+    409,
+    'STATEMENT_LETTER_NOT_APPROVED',
+    `Your statement letter must be approved by the Advisor before you can work on Form ${state.stage_no}. Until then, forms are open only up to Form ${max}.`,
+    [
+      {
+        message: `Statement letter status: ${state.statement_letter_gate?.status ?? 'not_started'}.`,
+        max_stage_no: max,
+        statement_letter_status: state.statement_letter_gate?.status ?? 'not_started',
+      },
+    ],
+  )
 }
 
 /** Loads and computes the states of all forms. `db` is a pool or a client. */
@@ -310,11 +376,13 @@ export async function loadStageStates(db, projectId, now = new Date()) {
     undefined,
     stageNos,
   )
+  const statementLetter = await loadStatementLetterGate(db, projectId)
   return computeStageStates({
     stages: stages.rows,
     submissions: submissions.rows,
     extensions: extensions.rows,
     peerReviews: peerReviews.stages,
+    statementLetter,
     now,
   })
 }
@@ -407,6 +475,9 @@ export async function transitionStage(
             },
           ],
         )
+      }
+      if (state.locked_reason === 'STATEMENT_LETTER_NOT_APPROVED') {
+        throw statementLetterLockedError(state)
       }
       throw new HttpError(
         409,

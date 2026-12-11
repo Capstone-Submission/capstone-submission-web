@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { apiBlob, apiRequest } from '../api.js'
-import useApiResource from '../useApiResource.js'
 import { Feedback, Status } from './components.jsx'
 import { fileSize } from './labels.js'
 
@@ -17,7 +16,7 @@ function saveBlob(blob, filename) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function Attachment({ file, path }) {
+export function Attachment({ file, path }) {
   const [mode, setMode] = useState(null)
   const [imageUrl, setImageUrl] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -66,8 +65,6 @@ export function AdvisorFeaturePanels({ projectId, project, reshuffle, statementL
   const [letterBusy, setLetterBusy] = useState(false)
   const [letterError, setLetterError] = useState(null)
   const [letterMessage, setLetterMessage] = useState(null)
-  const peer = useApiResource(`/advisor/groups/${projectId}/peer-review`, { keepPrevious: true })
-  const peerData = peer.payload?.data
   const requests = reshuffle?.requests || []
   const members = project.members || []
 
@@ -86,15 +83,12 @@ export function AdvisorFeaturePanels({ projectId, project, reshuffle, statementL
   async function decideLetter(decision) {
     setLetterBusy(true); setLetterError(null); setLetterMessage(null)
     try {
-      await apiRequest(`/advisor/groups/${projectId}/statement-letter/${decision === 'approve' ? 'approve' : 'request-revision'}`, { method: 'POST', body: { note: letterNote.trim() } })
+      await apiRequest(`/advisor/groups/${projectId}/statement-letter/${decision === 'approve' ? 'approve' : 'request-revision'}`, { method: 'POST', body: { note: letterNote.trim(), ...(statementLetter?.active_document ? { document_id: statementLetter.active_document.id } : {}) } })
       setLetterMessage(decision === 'approve' ? 'Statement letter approved.' : 'Revision requested.')
       onDone()
     } catch (failure) { setLetterError(failure) }
     finally { setLetterBusy(false) }
   }
-
-  const criteria = peerData?.questionnaire?.criteria || []
-  const responses = canReview ? peerData?.responses || [] : []
 
   return <>
     {view !== 'forms' && <div className="wf-advisor-feature-grid">
@@ -136,23 +130,5 @@ export function AdvisorFeaturePanels({ projectId, project, reshuffle, statementL
       </section>}
     </div>}
 
-    {view === 'forms' && <section className="wf-panel" aria-labelledby="advisor-peer-review-title">
-      <div className="wf-title-row"><h2 id="advisor-peer-review-title">Peer review</h2><button type="button" onClick={peer.reload}>Refresh</button></div>
-      {peer.error && <Feedback error={peer.error} retry={peer.reload} />}
-      {!peerData && !peer.error && <p role="status">Loading peer-review results…</p>}
-      {peerData && !peerData.questionnaire && <p>No active peer-review questionnaire is available.</p>}
-      {peerData?.questionnaire && <>
-        <p className="wf-muted">{peerData.questionnaire.title}</p>
-        {peerData.summary?.length ? <div className="wf-table-wrap"><table className="wf-advisor-peer-table"><thead><tr><th>Student</th><th>Responses</th><th>Average score</th><th>Role</th></tr></thead><tbody>{peerData.summary.map((item) => <tr key={item.user_id}><td>{item.name}</td><td>{item.response_count}</td><td>{item.overall_average ?? '—'}</td><td>{item.is_leader ? 'Leader' : 'Member'}</td></tr>)}</tbody></table></div> : <p>No peer-review responses have been submitted.</p>}
-        {canReview && responses.map((response) => <article className="wf-activity wf-advisor-peer-response" key={response.id}>
-          <div className="wf-title-row"><strong>{response.reviewer_name} reviewed {response.reviewed_user_name}</strong><span className="wf-muted">Form {response.stage_no}</span></div>
-          {criteria.map((criterion) => { const value = criterion.type === 'rating' ? response.scores?.[criterion.key] : response.answers?.[criterion.key]; const displayValue = criterion.type === 'yes_no' ? (value === 'yes' ? criterion.yes_label || 'Yes' : value === 'no' ? criterion.no_label || 'No' : value) : value; return <p key={criterion.key}><strong>{criterion.label || criterion.key}:</strong> {displayValue ?? '—'}</p> })}
-          {response.comments && <p className="wf-pre-wrap">{response.comments}</p>}
-          {response.attachment && <Attachment file={{ id: response.id, ...response.attachment }} path={`/peer-reviews/${response.id}/file`} />}
-          <p className="wf-muted">Submitted {response.updated_at ? new Date(response.updated_at).toLocaleString() : ''}</p>
-        </article>)}
-        {!canReview && <p className="wf-muted">Individual responses are only available to the assigned advisor or Super Admin.</p>}
-      </>}
-    </section>}
   </>
 }

@@ -370,3 +370,51 @@ test('effectiveDeadlines defaults hard deadline to +7 days and blocks upload/edi
   assert.equal(afterExtension.can_upload, true)
   assert.equal(afterExtension.hard_deadline_source, 'extension')
 })
+
+test('statement letter gate locks forms after the configured form until approved', () => {
+  const gate = (over = {}) => ({
+    max_stage_no: 2,
+    status: 'submitted',
+    approved: false,
+    ...over,
+  })
+  const run = (statementLetter, submissions = []) =>
+    states({
+      statementLetter,
+      submissions: [1, 2].map((n) => ({
+        stage_id: n,
+        status: 'approved',
+        submitted_at: '2026-01-01',
+      })).concat(submissions),
+    })
+
+  const blocked = run(gate())
+  assert.equal(blocked[2].locked, true)
+  assert.equal(blocked[2].locked_reason, 'STATEMENT_LETTER_NOT_APPROVED')
+  assert.equal(blocked[2].can_submit, false)
+  assert.equal(blocked[2].can_upload, false)
+  assert.equal(blocked[1].locked, false)
+
+  for (const status of ['not_started', 'draft', 'revision_needed']) {
+    const s = run(gate({ status }))
+    assert.equal(s[2].locked_reason, 'STATEMENT_LETTER_NOT_APPROVED')
+  }
+
+  assert.equal(run(gate({ status: 'approved', approved: true }))[2].locked, false)
+  assert.equal(run(gate({ max_stage_no: 3 }))[2].locked, false)
+  const none = states({ statementLetter: gate({ max_stage_no: 0 }) })
+  assert.equal(none[0].locked_reason, 'STATEMENT_LETTER_NOT_APPROVED')
+  assert.equal(run(null)[2].locked, false)
+})
+
+test('statement letter gate does not strand forms that are already submitted', () => {
+  const s = states({
+    statementLetter: { max_stage_no: 2, status: 'draft', approved: false },
+    submissions: [1, 2, 3].map((n) => ({
+      stage_id: n,
+      status: n === 3 ? 'submitted' : 'approved',
+      submitted_at: '2026-01-01',
+    })),
+  })
+  assert.equal(s[2].locked, false)
+})
