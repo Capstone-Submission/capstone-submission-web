@@ -4,7 +4,7 @@ import { formatWibDate } from '../admin/wib.js'
 import { Feedback } from './components.jsx'
 
 const RESHUFFLE_STATUS_LABELS = {
-  pending: 'Awaiting advisor decision',
+  pending: 'Pending review',
   approved: 'Approved',
   rejected: 'Rejected',
 }
@@ -14,14 +14,23 @@ function blockReasonText(eligibility) {
     case 'INSUFFICIENT_MEMBERS':
       return 'At least two active members are needed in the team to request a leader reshuffle.'
     case 'RESHUFFLE_PENDING':
-      return 'A leader reshuffle request is already awaiting an advisor decision.'
+      return 'Your request is being reviewed. You can submit another request after your advisor makes a decision.'
     case 'RESHUFFLE_LIMIT_REACHED':
-      return `Your group has already used ${eligibility.approved_count} of ${eligibility.max_requests} allowed leader reshuffle(s).`
+      return `Your group has used all ${eligibility.max_requests} allowed leader reshuffle(s).`
     case 'RESHUFFLE_STAGE_CLOSED':
-      return `Leader reshuffle requests are only open up to Form ${eligibility.max_stage_no}.`
+      return `Requests are available only through Form ${eligibility.max_stage_no}. Your group has passed this stage.`
     default:
       return 'Leader reshuffle requests are currently unavailable.'
   }
+}
+
+function StatusBadge({ status }) {
+  return (
+    <span className={`wf-reshuffle-status wf-reshuffle-status-${status}`}>
+      <span className="wf-reshuffle-status-dot" aria-hidden="true" />
+      {RESHUFFLE_STATUS_LABELS[status] || status}
+    </span>
+  )
 }
 
 export default function StudentReshuffle({ project, reshuffle, onDone }) {
@@ -32,8 +41,7 @@ export default function StudentReshuffle({ project, reshuffle, onDone }) {
 
   if (!reshuffle) return null
 
-  const { eligibility, requests } = reshuffle
-  const currentLeader = project.members.find((member) => member.is_leader)
+  const { eligibility, requests = [] } = reshuffle
 
   async function submit(event) {
     event.preventDefault()
@@ -47,7 +55,7 @@ export default function StudentReshuffle({ project, reshuffle, onDone }) {
         body: { reason: reason.trim() },
       })
       setReason('')
-      setMessage('Leader reshuffle request submitted to your advisor.')
+      setMessage('Your request has been sent to your advisor.')
       onDone()
     } catch (failure) {
       setError(failure)
@@ -57,67 +65,110 @@ export default function StudentReshuffle({ project, reshuffle, onDone }) {
   }
 
   return (
-    <section className="wf-panel" aria-labelledby="reshuffle-heading">
-      <h2 id="reshuffle-heading">Group leader reshuffle</h2>
-      <p className="wf-muted">
-        Current leader: <strong>{currentLeader?.name || 'Not assigned'}</strong>
-      </p>
-      <p className="wf-muted">
-        Approved reshuffles: {eligibility.approved_count}/{eligibility.max_requests}{' '}
-        · Allowed up to Form {eligibility.max_stage_no}
-      </p>
-      <Feedback error={error} message={message} />
-      {eligibility.allowed ? (
-        <form className="wf-form" onSubmit={submit}>
-          <p>
-            Any team member can request a leader change. Your advisor will
-            choose the new group leader if approved.
+    <section className="wf-panel wf-reshuffle-card" aria-labelledby="reshuffle-heading">
+      <div className="wf-reshuffle-heading">
+        <div>
+          <p className="wf-reshuffle-eyebrow">TEAM MANAGEMENT</p>
+          <h2 id="reshuffle-heading">Group leader reshuffle</h2>
+          <p className="wf-reshuffle-intro">
+            Request an advisor-reviewed change to your team leader.
           </p>
-          <label>
-            Reason for reshuffle
-            <textarea
-              required
-              maxLength={2000}
-              rows={3}
-              value={reason}
-              disabled={busy}
-              onChange={(event) => setReason(event.target.value)}
-              placeholder="Explain why the group needs a new leader"
-            />
-          </label>
-          <button
-            className="wf-button wf-primary"
-            type="submit"
-            disabled={busy || !reason.trim()}
-          >
-            {busy ? 'Submitting…' : 'Request leader reshuffle'}
-          </button>
+        </div>
+      </div>
+
+
+      <div className="wf-reshuffle-policy" aria-label="Reshuffle policy">
+        <div>
+          <strong>{eligibility.approved_count}<span>/{eligibility.max_requests}</span></strong>
+          <small>Approved changes used</small>
+        </div>
+        <div className="wf-reshuffle-policy-divider" />
+        <div>
+          <strong>Form {eligibility.max_stage_no}</strong>
+          <small>Last eligible form</small>
+        </div>
+      </div>
+
+      <Feedback error={error} message={message} />
+
+      {eligibility.allowed ? (
+        <form className="wf-reshuffle-form" onSubmit={submit}>
+          <div className="wf-reshuffle-form-heading">
+            <strong>Request a leader change</strong>
+            <span>Advisor approval required</span>
+          </div>
+          <p>
+            Any active team member can submit a request. Explain the reason clearly;
+            your advisor will review it and select the replacement leader if approved.
+          </p>
+          <label htmlFor="student-reshuffle-reason">Reason for request</label>
+          <textarea
+            id="student-reshuffle-reason"
+            required
+            maxLength={2000}
+            rows={4}
+            value={reason}
+            disabled={busy}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="Describe why your team is requesting a change of leader..."
+          />
+          <div className="wf-reshuffle-form-footer">
+            <small>{reason.length}/2000 characters</small>
+            <button
+              className="wf-button wf-primary"
+              type="submit"
+              disabled={busy || !reason.trim()}
+            >
+              {busy ? 'Submitting…' : 'Submit request'}
+              {!busy && <span aria-hidden="true"> →</span>}
+            </button>
+          </div>
         </form>
       ) : (
-        <p className="wf-muted">{blockReasonText(eligibility)}</p>
+        <div className="wf-reshuffle-unavailable" role="status">
+          <span className="wf-reshuffle-unavailable-icon" aria-hidden="true">i</span>
+          <div>
+            <strong>Request unavailable</strong>
+            <p>{blockReasonText(eligibility)}</p>
+          </div>
+        </div>
       )}
-      {requests.map((item) => (
-        <article className="wf-activity" key={item.id}>
-          <header className="wf-activity-header">
-            <div>
-              <strong>{RESHUFFLE_STATUS_LABELS[item.status] || item.status}</strong>
-              <span className="wf-activity-byline">
-                Requested by {item.requested_by_name}
-              </span>
-            </div>
-            <time>{formatWibDate(item.created_at)}</time>
-          </header>
-          <p>{item.reason}</p>
-          {item.status === 'approved' && item.new_leader_name && (
-            <p className="wf-muted">
-              New leader: <strong>{item.new_leader_name}</strong>
-            </p>
-          )}
-          {item.review_note && (
-            <p className="wf-muted">Advisor note: {item.review_note}</p>
-          )}
-        </article>
-      ))}
+
+      <div className="wf-reshuffle-history">
+        <div className="wf-reshuffle-history-heading">
+          <strong>Request history</strong>
+          <span>{requests.length}</span>
+        </div>
+        {requests.length === 0 ? (
+          <p className="wf-reshuffle-empty">No leader reshuffle requests have been submitted by this group.</p>
+        ) : (
+          <div className="wf-reshuffle-request-list">
+            {requests.map((item) => (
+              <article className="wf-reshuffle-request" key={item.id}>
+                <div className="wf-reshuffle-request-top">
+                  <div>
+                    <strong>{item.requested_by_name || 'Team member'}</strong>
+                    <small>{formatWibDate(item.created_at)}</small>
+                  </div>
+                  <StatusBadge status={item.status} />
+                </div>
+                <p>{item.reason}</p>
+                {item.status === 'approved' && item.new_leader_name && (
+                  <div className="wf-reshuffle-outcome">
+                    New group leader: <strong>{item.new_leader_name}</strong>
+                  </div>
+                )}
+                {item.review_note && (
+                  <div className="wf-reshuffle-advisor-note">
+                    <strong>Advisor note</strong>
+                    <p>{item.review_note}</p>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
     </section>
   )
 }
