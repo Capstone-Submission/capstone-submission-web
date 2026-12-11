@@ -16,6 +16,14 @@ import {
   discardCommentAttachment,
   prepareCommentAttachment,
 } from './comment-attachments.js'
+import {
+  decideLeaderReshuffleRequest,
+  loadProjectReshuffleState,
+} from './reshuffle.js'
+import {
+  loadStatementLetter,
+  reviewStatementLetter,
+} from './statement-letter.js'
 
 const groupsQuerySchema = z.strictObject({
   ...paginationShape,
@@ -448,6 +456,74 @@ export function advisorRouter({ pool, config }) {
       const data = await loadGroupPeerReviewSummary(pool, {
         projectId: request.project.id,
         includeRawResponses: request.capabilities.review,
+      })
+      response.json({ data })
+    },
+  )
+
+  router.get(
+    '/groups/:projectId/reshuffle',
+    requireProjectAccess(pool, config.jwtSecret, 'view'),
+    async (request, response) => {
+      const data = await loadProjectReshuffleState(pool, request.project.id)
+      response.json({ data })
+    },
+  )
+
+  router.post('/reshuffle-requests/:id/approve', async (request, response) => {
+    const updated = await decideLeaderReshuffleRequest(pool, {
+      requestId: request.params.id,
+      actor: request.user,
+      decision: 'approved',
+      body: request.body,
+    })
+    response.json({ data: updated })
+  })
+
+  router.post('/reshuffle-requests/:id/reject', async (request, response) => {
+    const updated = await decideLeaderReshuffleRequest(pool, {
+      requestId: request.params.id,
+      actor: request.user,
+      decision: 'rejected',
+      body: request.body,
+    })
+    response.json({ data: updated })
+  })
+
+  router.get(
+    '/groups/:projectId/statement-letter',
+    requireProjectAccess(pool, config.jwtSecret, 'view'),
+    async (request, response) => {
+      const data = await loadStatementLetter(pool, request.project.id, {
+        capabilities: request.capabilities,
+      })
+      response.json({ data })
+    },
+  )
+
+  router.post(
+    '/groups/:projectId/statement-letter/approve',
+    requireProjectAccess(pool, config.jwtSecret, 'review'),
+    async (request, response) => {
+      const data = await reviewStatementLetter(pool, {
+        projectId: request.project.id,
+        actor: request.user,
+        decision: 'approve',
+        body: request.body,
+      })
+      response.json({ data })
+    },
+  )
+
+  router.post(
+    '/groups/:projectId/statement-letter/request-revision',
+    requireProjectAccess(pool, config.jwtSecret, 'review'),
+    async (request, response) => {
+      const data = await reviewStatementLetter(pool, {
+        projectId: request.project.id,
+        actor: request.user,
+        decision: 'request_revision',
+        body: request.body,
       })
       response.json({ data })
     },

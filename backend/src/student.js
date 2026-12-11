@@ -14,6 +14,20 @@ import {
   loadStudentPeerReviewState,
   submitStudentPeerReview,
 } from './peer-review.js'
+import {
+  createAttachmentUploadMiddleware,
+  discardAttachment,
+} from './comment-attachments.js'
+import {
+  createLeaderReshuffleRequest,
+  loadProjectReshuffleState,
+} from './reshuffle.js'
+import {
+  loadStatementLetter,
+  saveStatementLetterDraft,
+  submitStatementLetter,
+  uploadStatementLetterDocument,
+} from './statement-letter.js'
 import { parse } from './validation.js'
 import { validateFormFieldValues } from './form-fields.js'
 
@@ -117,6 +131,14 @@ async function resolveStudentProject(db, userId) {
 export function studentRouter({ pool, config }) {
   const router = Router()
   const uploadPdf = createPdfUploadMiddleware(config.uploadDir)
+  const uploadStatementPdf = createPdfUploadMiddleware(
+    config.uploadDir,
+    'statement-letters',
+  )
+  const peerReviewAttachmentUpload = createAttachmentUploadMiddleware(
+    config.uploadDir,
+    'peer-review-attachments',
+  )
 
   router.use(requireRole(pool, config.jwtSecret, 'student'))
 
@@ -154,6 +176,22 @@ export function studentRouter({ pool, config }) {
           can_submit: membership.isLeader && stage.can_submit,
         })),
         change_requests: detail.change_requests,
+        leader_reshuffle: detail.leader_reshuffle,
+        statement_letter: {
+          ...detail.statement_letter,
+          can_edit:
+            membership.isLeader &&
+            detail.statement_letter.status !== 'approved',
+          can_upload:
+            membership.isLeader &&
+            detail.statement_letter.status !== 'approved',
+          can_submit:
+            membership.isLeader &&
+            ['draft', 'revision_needed'].includes(
+              detail.statement_letter.status,
+            ) &&
+            Boolean(detail.statement_letter.active_document),
+        },
         upload_limits: detail.upload_limits,
       },
     })
@@ -466,14 +504,97 @@ export function studentRouter({ pool, config }) {
     response.json({ data: state })
   })
 
-  router.post('/peer-review', async (request, response) => {
+  router.post(
+    '/peer-review',
+    peerReviewAttachmentUpload,
+    async (request, response) => {
+      try {
+        const membership = await resolveStudentProject(pool, request.user.id)
+        const saved = await submitStudentPeerReview(pool, {
+          projectId: membership.projectId,
+          studentId: request.user.id,
+          body: request.body,
+          file: request.file,
+          uploadDir: config.uploadDir,
+        })
+        response.status(201).json({ data: saved })
+      } catch (error) {
+        await discardAttachment(request.file)
+        throw error
+      }
+    },
+  )
+
+  router.get('/project/reshuffle', async (request, response) => {
     const membership = await resolveStudentProject(pool, request.user.id)
-    const saved = await submitStudentPeerReview(pool, {
+    const state = await loadProjectReshuffleState(pool, membership.projectId)
+    response.json({ data: state })
+  })
+
+  router.post('/project/reshuffle', async (request, response) => {
+    const membership = await resolveStudentProject(pool, request.user.id)
+    const created = await createLeaderReshuffleRequest(pool, {
       projectId: membership.projectId,
-      studentId: request.user.id,
+      actor: request.user,
       body: request.body,
     })
-    response.status(201).json({ data: saved })
+    response.status(201).json({ data: created })
+  })
+
+  router.get('/statement-letter', async (request, response) => {
+    const membership = await resolveStudentProject(pool, request.user.id)
+    const { capabilities } = await loadProjectAccess(
+      pool,
+      request.user,
+      membership.projectId,
+    )
+    const data = await loadStatementLetter(pool, membership.projectId, {
+      capabilities,
+    })
+    response.json({ data })
+  })
+
+  router.put('/statement-letter', async (request, response) => {
+    const membership = await resolveStudentProject(pool, request.user.id)
+    const data = await saveStatementLetterDraft(pool, {
+      projectId: membership.projectId,
+      actor: request.user,
+      body: request.body,
+    })
+    response.json({ data })
+  })
+
+  router.post(
+    '/statement-letter/document',
+    uploadStatementPdf,
+    async (request, response) => {
+      try {
+        const membership = await resolveStudentProject(pool, request.user.id)
+        const data = await uploadStatementLetterDocument(
+          pool,
+          config.uploadDir,
+          {
+            projectId: membership.projectId,
+            actor: request.user,
+            file: request.file,
+          },
+        )
+        response.status(201).json({ data })
+      } catch (error) {
+        await discardAttachment(request.file)
+        throw error
+      }
+    },
+  )
+
+  router.post('/statement-letter/submit', async (request, response) => {
+    const membership = await resolveStudentProject(pool, request.user.id)
+    const data = await submitStatementLetter(pool, {
+      projectId: membership.projectId,
+      actor: request.user,
+      body: request.body,
+    })
+    response.json({ data })
   })
 
   return router

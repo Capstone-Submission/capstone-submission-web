@@ -150,6 +150,39 @@ function FormEditor({ project, workflow, stage, reload }) {
       JSON.stringify(initialValues[field.key]),
   )
 
+  // Every reason the leader cannot submit right now. Shown in red so the
+  // student sees exactly what is missing.
+  const documentLabelFor = (item) =>
+    workflow.upload_limits?.document_limits?.[item.doc_type]?.label ||
+    documentLabels[item.doc_type] ||
+    `Form ${stage.stage_no} PDF`
+  const submitBlockers = []
+  const canBeSubmitted = stage.status !== 'submitted' && stage.status !== 'approved'
+  if (canBeSubmitted) {
+    if (!isLeader) {
+      submitBlockers.push('Only the group leader can edit or submit group forms.')
+    }
+    if (stage.locked) submitBlockers.push(lockedMessage(stage))
+    if (stage.past_hard_deadline) {
+      submitBlockers.push(
+        'The hard deadline has passed. Uploads and submissions are closed.',
+      )
+    }
+    if (!stage.locked) {
+      for (const item of stage.checklist.items.filter((entry) => !entry.complete)) {
+        submitBlockers.push(
+          `Missing document: ${documentLabelFor(item)}${item.member_name ? ` (${item.member_name})` : ''}.`,
+        )
+      }
+      for (const field of missingRequiredFields) {
+        submitBlockers.push(`${field.label} is required.`)
+      }
+      if (dirty) {
+        submitBlockers.push('Save the draft before uploading or submitting this form.')
+      }
+    }
+  }
+
   function updateField(key, value) {
     setValues((previous) => ({ ...previous, [key]: value }))
   }
@@ -238,7 +271,7 @@ function FormEditor({ project, workflow, stage, reload }) {
       </header>
       <Feedback error={error} message={message} />
       {stage.locked && (
-        <div className="wf-feedback">
+        <div className="wf-feedback is-error" role="alert">
           <p>{lockedMessage(stage)}</p>
         </div>
       )}
@@ -340,11 +373,6 @@ function FormEditor({ project, workflow, stage, reload }) {
             }
             onUploaded={reload}
           />
-          {dirty && (
-            <p className="wf-muted">
-              Save the draft before uploading or submitting this form.
-            </p>
-          )}
           <StageActivity stage={stage} />
         </div>
         <aside>
@@ -355,26 +383,17 @@ function FormEditor({ project, workflow, stage, reload }) {
               {stage.checklist.completed_count}/{stage.checklist.required_count}{' '}
               required documents complete.
             </p>
-            {(!stage.checklist.complete || missingRequiredFields.length > 0) && (
-              <ul className="wf-missing">
-                {stage.checklist.items
-                  .filter((item) => !item.complete)
-                  .map((item) => (
-                    <li key={`${item.doc_type}:${item.member_id}`}>
-                      {workflow.upload_limits?.document_limits?.[item.doc_type]
-                        ?.label ||
-                        documentLabels[item.doc_type] ||
-                        `Form ${stage.stage_no} PDF`}
-                      {item.member_name ? ` (${item.member_name})` : ''}
-                    </li>
+            {submitBlockers.length > 0 && (
+              <div className="wf-feedback is-error wf-submit-blockers" role="alert">
+                <p>
+                  <strong>This form cannot be submitted yet:</strong>
+                </p>
+                <ul className="wf-missing">
+                  {submitBlockers.map((reason) => (
+                    <li key={reason}>{reason}</li>
                   ))}
-                {missingRequiredFields.map((field) => (
-                  <li key={field.key}>{field.label} is required.</li>
-                ))}
-              </ul>
-            )}
-            {!isLeader && (
-              <p>Only the group leader can edit or submit group forms.</p>
+                </ul>
+              </div>
             )}
             {stage.status === 'submitted' ? (
               <p>This form was submitted and is awaiting an Advisor decision.</p>

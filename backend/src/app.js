@@ -10,6 +10,8 @@ import { studentRouter } from './student.js'
 import { advisorRouter } from './advisor.js'
 import { documentsDeliveryRouter } from './documents.js'
 import { commentAttachmentsDeliveryRouter } from './comment-attachments.js'
+import { peerReviewAttachmentsDeliveryRouter } from './peer-review.js'
+import { statementLetterDeliveryRouter } from './statement-letter.js'
 import { HttpError, errorHandler } from './errors.js'
 
 export function createApp({ pool, config, campusFetch = fetch }) {
@@ -38,6 +40,14 @@ export function createApp({ pool, config, campusFetch = fetch }) {
   app.use('/api/public', publicRouter(pool))
   app.use('/api/student', studentRouter({ pool, config }))
   app.use('/api/documents', documentsDeliveryRouter({ pool, config }))
+  app.use(
+    '/api/peer-reviews',
+    peerReviewAttachmentsDeliveryRouter({ pool, config }),
+  )
+  app.use(
+    '/api/statement-letters',
+    statementLetterDeliveryRouter({ pool, config }),
+  )
   app.use(
     '/api/advisor/comments',
     commentAttachmentsDeliveryRouter({ pool, config }),

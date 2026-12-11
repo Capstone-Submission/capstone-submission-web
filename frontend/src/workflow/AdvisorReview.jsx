@@ -12,6 +12,8 @@ import {
 import { fileSize, stageTitles } from './labels.js'
 import DocumentList from './DocumentList.jsx'
 import './workflow.css'
+import { AdvisorFeaturePanels } from './AdvisorFeaturePanels.jsx'
+import AdvisorPeerReview from './AdvisorPeerReview.jsx'
 
 function ReviewAttachmentPreview({ file, previewUrl, onRemove, disabled }) {
   const extension = file.name.split('.').pop()?.toUpperCase() || 'FILE'
@@ -419,10 +421,14 @@ export default function AdvisorReview() {
     keepPrevious: true,
   })
   const [search, setSearch] = useSearchParams()
+  const requestedView = search.get('view')
+  const view = ['forms', 'statement-letter', 'leader-reshuffle'].includes(requestedView)
+    ? requestedView
+    : 'forms'
   if (resource.error)
     return <Feedback error={resource.error} retry={resource.reload} />
   if (!resource.payload) return <p role="status">Loading group documents…</p>
-  const { project, stages, capabilities, upload_limits, change_requests } =
+  const { project, stages, capabilities, upload_limits, change_requests, leader_reshuffle, statement_letter } =
     resource.payload.data
   const stage =
     stages.find((item) => String(item.stage_no) === search.get('form')) ||
@@ -452,6 +458,31 @@ export default function AdvisorReview() {
         </div>
         <p>{project.overview}</p>
       </header>
+      <nav className="wf-advisor-section-navigation" aria-label="Advisor group sections">
+        {[
+          { id: 'forms', label: 'Forms' },
+          { id: 'statement-letter', label: 'Statement Letter' },
+          { id: 'leader-reshuffle', label: 'Leader Reshuffle Req' },
+        ].map((item) => (
+          <Link
+            key={item.id}
+            to={item.id === 'forms' ? '?form=' + (stage?.stage_no || 1) : `?view=${item.id}`}
+            aria-current={view === item.id ? 'page' : undefined}
+          >
+            {item.label}
+          </Link>
+        ))}
+      </nav>
+      <AdvisorFeaturePanels
+        projectId={projectId}
+        project={project}
+        reshuffle={leader_reshuffle}
+        statementLetter={statement_letter}
+        canReview={capabilities.review}
+        onDone={resource.reload}
+        view={view}
+      />
+      {view === 'forms' ? <>
       <nav
         className="wf-form-navigation"
         aria-label="Select a form to review"
@@ -538,10 +569,17 @@ export default function AdvisorReview() {
               onDone={resource.reload}
             />
           </div>
+          <AdvisorPeerReview
+            projectId={projectId}
+            project={project}
+            stage={stage}
+            canReview={capabilities.review}
+          />
         </>
       ) : (
         <p>No forms have been configured.</p>
       )}
+      </> : null}
     </div>
   )
 }

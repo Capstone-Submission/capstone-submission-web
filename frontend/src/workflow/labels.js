@@ -52,6 +52,12 @@ export function lockedMessage(stage) {
   if (stage.locked_reason === 'NOT_ANNOUNCED') {
     return 'This form has not been announced by an Admin.'
   }
+  if (stage.locked_reason === 'STATEMENT_LETTER_NOT_APPROVED') {
+    const max = stage.statement_letter_gate?.max_stage_no
+    return `Your statement letter must be approved by the Advisor before this form opens${
+      max != null ? ` (forms are open only up to Form ${max} until then)` : ''
+    }.`
+  }
   if (stage.locked_reason === 'PEER_REVIEW_INCOMPLETE') {
     return 'Every team member must complete peer review before this form opens.'
   }
